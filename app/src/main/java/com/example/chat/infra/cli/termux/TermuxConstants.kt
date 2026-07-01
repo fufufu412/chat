@@ -29,8 +29,8 @@ object TermuxConstants {
     const val EXTRA_WORKDIR = "com.termux.RUN_COMMAND_WORKDIR"
     const val EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND"
 
-    // Skill 目录名
-    const val SKILLS_DIR_NAME = "skills"
+    // Skill 目录名（委托到 SkillsPath 统一信源）
+    val SKILLS_DIR_NAME: String get() = com.example.chat.core.agent.skill.SkillsPath.RELATIVE_ROOT
 
     // 超时配置
     /** 单次执行的下限/默认超时；上限来自 PreferencesStorage.termuxMaxTimeoutMs */

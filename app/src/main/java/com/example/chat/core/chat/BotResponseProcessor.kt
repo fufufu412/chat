@@ -1,6 +1,7 @@
 package com.example.chat.core.chat
 
 import android.util.Log
+import com.example.chat.core.agent.tool.artifact.McpAppInterceptor
 import com.example.chat.core.agent.tool.artifact.ToolArtifactBus
 import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.MessageType
@@ -34,6 +35,7 @@ class BotResponseProcessor @Inject constructor(
     private val toolResultSummarizer: ToolResultSummarizer,
     private val toolContextManager: ToolContextManager,
     private val toolArtifactBus: ToolArtifactBus,
+    private val mcpAppInterceptor: McpAppInterceptor,
 ) {
     companion object {
         private const val TAG = "BotResponseProcessor"
@@ -261,12 +263,26 @@ class BotResponseProcessor @Inject constructor(
             tc.name !in alreadyEmitted
         }
 
-        if (successfulCalls.isEmpty()) {
+        // 进一步过滤：已被 McpAppInterceptor key 级去重的工具也不创建新卡片
+        // （同 serverId+uiUri 已有面板，后处理也不应重复创建）
+        val dedupedCalls = successfulCalls.filter { tc ->
+            val tool = mcpManager.getToolByName(tc.name)
+            val uiUri = tool?.meta?.ui?.resourceUri
+            val serverId = mcpManager.getServerIdByToolName(tc.name)
+            if (uiUri != null && serverId != null && mcpAppInterceptor.hasEmittedKey(serverId, uiUri)) {
+                Log.d(TAG, "MCP App post-processing: key=$serverId:$uiUri already emitted, skip ${tc.name}")
+                false
+            } else {
+                true
+            }
+        }
+
+        if (dedupedCalls.isEmpty()) {
             Log.d(TAG, "All MCP App tool calls already emitted by interceptor chain, skip rendering")
             return emptyList()
         }
 
-        val lastSuccessfulCalls = successfulCalls.reversed().distinctBy { it.name }.reversed()
+        val lastSuccessfulCalls = dedupedCalls.reversed().distinctBy { it.name }.reversed()
         Log.d(TAG, "MCP App post-processing fallback: ${toolCalls.size} total -> ${lastSuccessfulCalls.size} unemitted")
 
         val mcpAppMessages = mutableListOf<ChatUiMessage>()
@@ -282,12 +298,15 @@ class BotResponseProcessor @Inject constructor(
                 } else {
                     serverId?.let { mcpManager.getServerNameById(it) } ?: toolCall.name
                 }
+                // sessionId 仅由实时拦截器链路（ChatViewModel.handleMcpAppArtifact）填充；
+                // 后处理兜底场景无法拿到 sessionId，留 null。
                 mcpAppMessages.add(
                     ChatUiMessage(
                         id = UUID.randomUUID().toString(), sender = Sender.BOT, type = "MCP_APP",
                         content = tool.description, timestamp = baseTimestamp + index, intent = null,
                         logMessageId = messageId, mcpAppUri = uiUri, mcpAppServerId = serverId,
-                        mcpAppToolName = serverName, mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
+                        mcpAppToolName = serverName, mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L,
+                        mcpAppSessionId = null,
                     )
                 )
             }

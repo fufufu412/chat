@@ -1,5 +1,6 @@
 package com.example.chat.ui.components
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.util.Log
 import android.view.ViewGroup
@@ -9,8 +10,10 @@ import com.example.chat.ui.chat.adapter.MCPAppMessageViewHolder
 /**
  * MCP App 悬浮窗状态管理器
  *
- * 管理所有悬浮窗的生命周期和状态映射
+ * @deprecated 已被 SplitViewEngine 替代，分屏模式取代悬浮窗模式
+ * 保留此类以兼容可能的非 MCP App 调用方
  */
+@Deprecated("Use SplitViewEngine instead", ReplaceWith("SplitViewEngine"))
 class MCPAppFloatingManager private constructor() {
 
     /** messageId → 悬浮窗 View */
@@ -25,6 +28,7 @@ class MCPAppFloatingManager private constructor() {
     companion object {
         private const val TAG = "MCPAppFloatingManager"
 
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var instance: MCPAppFloatingManager? = null
 

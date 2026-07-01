@@ -643,4 +643,33 @@ class MCPAppsBridge(
         )
         onResponse(gson.toJson(notification))
     }
+
+    /**
+     * 发送 instance 上下文到 WebView（Host → Guest）
+     *
+     * 在 WebView 加载完成后由 host 调用，携带 instance 关联的 sessionId / taskId
+     * 等上下文。HTML 端监听此通知后即可用 sessionId 调 pollClaudeStream。
+     *
+     * @param sessionId Claude Code sessionId（可选；非 ClaudeCodeTool 调用的卡片为 null）
+     * @param taskId 当前活跃的 taskId（可选）
+     */
+    fun notifyInstanceContext(
+        sessionId: String? = null,
+        taskId: String? = null,
+        extra: Map<String, Any?> = emptyMap(),
+    ) {
+        val params = buildMap<String, Any?> {
+            put("serverId", serverId)
+            if (sessionId != null) put("sessionId", sessionId)
+            if (taskId != null) put("taskId", taskId)
+            putAll(extra)
+        }
+        val notification = mapOf(
+            "jsonrpc" to "2.0",
+            "method" to MCPAppsProtocol.METHOD_UI_INSTANCE_CONTEXT,
+            "params" to params,
+        )
+        Log.d(TAG, "Sending instance-context notification: $params")
+        onResponse(gson.toJson(notification))
+    }
 }

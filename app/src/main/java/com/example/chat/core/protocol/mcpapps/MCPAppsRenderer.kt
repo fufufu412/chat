@@ -209,7 +209,13 @@ class MCPAppsRenderer(
         val uiUri: String,
         val instanceId: String,  // 实例 ID，用于区分同一 App 的多个实例
         var onPageFinished: (() -> Unit)? = null,  // 页面加载完成回调，可更新（复用 WebView 时需要替换）
-        var isPageLoaded: Boolean = false  // 页面是否已加载完成（onPageFinished 已触发）
+        var isPageLoaded: Boolean = false,  // 页面是否已加载完成（onPageFinished 已触发）
+        /**
+         * instance 关联的上下文（如 ClaudeCodeTool 的 sessionId / taskId）。
+         * WebView onPageFinished 后会通过 bridge.notifyInstanceContext 推送给前端。
+         * 留空表示没有上下文。
+         */
+        val instanceContext: Map<String, Any?> = emptyMap(),
     )
 
     /**
@@ -246,7 +252,12 @@ class MCPAppsRenderer(
         width: Int = FrameLayout.LayoutParams.MATCH_PARENT,
         height: Int = FrameLayout.LayoutParams.WRAP_CONTENT,
         onPageFinished: (() -> Unit)? = null,
-        instanceId: String? = null
+        instanceId: String? = null,
+        /**
+         * instance 关联的上下文（如 ClaudeCodeTool 的 sessionId）。
+         * onPageFinished 后会通过 bridge.notifyInstanceContext 推送给 HTML。
+         */
+        instanceContext: Map<String, Any?> = emptyMap(),
     ): WebViewInfo {
         val effectiveInstanceId = instanceId ?: allocateInstanceId(serverId)
 
@@ -302,7 +313,8 @@ class MCPAppsRenderer(
             serverId = serverId,
             uiUri = uiUri,
             instanceId = effectiveInstanceId,
-            onPageFinished = onPageFinished
+            onPageFinished = onPageFinished,
+            instanceContext = instanceContext,
         )
         _activeWebViews.update { it + info }
 
@@ -468,6 +480,17 @@ class MCPAppsRenderer(
                 val currentInfo = _activeWebViews.value.find { it.id == webViewId }
                 if (currentInfo != null) {
                     currentInfo.isPageLoaded = true
+                }
+
+                // 推送 instance 上下文（ClaudeCodeTool sessionId 等）到 HTML
+                // 必须在 HTML 端 ui/initialize 之前到达，否则会丢；JS 端在 init 后会监听
+                val ctx = currentInfo?.instanceContext
+                if (!ctx.isNullOrEmpty()) {
+                    bridge.notifyInstanceContext(
+                        sessionId = ctx["sessionId"] as? String,
+                        taskId = ctx["taskId"] as? String,
+                        extra = ctx,
+                    )
                 }
 
                 // 等待首帧绘制完成后再标记 UI 可视化并触发动画

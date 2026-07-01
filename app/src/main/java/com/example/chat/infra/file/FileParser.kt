@@ -25,7 +25,7 @@ object FileParser {
         "c", "cpp", "h", "hpp", "go", "rs", "swift"
     )
     private val PDF_TYPES = setOf("pdf")
-    private val OFFICE_TYPES = setOf("docx", "xlsx", "pptx")
+    private val OFFICE_TYPES = setOf("docx", "xlsx", "pptx", "doc", "xls", "ppt")
 
     fun isSupported(fileType: String): Boolean {
         val t = fileType.lowercase()
@@ -101,7 +101,8 @@ object FileParser {
         val fileType: String,
         val fileSizeBytes: Long,
         val parsedContent: String,
-        val isTruncated: Boolean
+        val isTruncated: Boolean,
+        val filePath: String? = null   // 共享存储上的真实路径，供 LLM 引用后传给 Termux/Shizuku 工具
     )
 
     @SuppressLint("DefaultLocale")
@@ -112,6 +113,7 @@ object FileParser {
     }
 
     fun formatFileForLLM(
+        filePath: String? = null,
         fileName: String,
         fileType: String,
         fileSizeBytes: Long,
@@ -120,8 +122,9 @@ object FileParser {
     ): String {
         val sizeStr = formatFileSize(fileSizeBytes)
         val truncatedNote = if (isTruncated) "\n(内容过长，已截断)" else ""
+        val pathLine = if (!filePath.isNullOrBlank()) "\n路径: $filePath" else ""
         return """
-[文件: $fileName]
+[文件: $fileName]$pathLine
 类型: ${fileType.uppercase()}
 大小: $sizeStr$truncatedNote
 内容:
@@ -133,7 +136,14 @@ $parsedContent
         if (files.isEmpty()) return userText
         val section = "\n\n---附件文件---\n" +
             files.joinToString("\n\n") {
-                formatFileForLLM(it.fileName, it.fileType, it.fileSizeBytes, it.parsedContent, it.isTruncated)
+                formatFileForLLM(
+                    filePath = it.filePath,
+                    fileName = it.fileName,
+                    fileType = it.fileType,
+                    fileSizeBytes = it.fileSizeBytes,
+                    parsedContent = it.parsedContent,
+                    isTruncated = it.isTruncated
+                )
             } +
             "\n---附件结束---"
         return "$userText$section"

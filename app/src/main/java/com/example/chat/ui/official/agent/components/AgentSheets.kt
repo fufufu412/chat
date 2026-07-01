@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -197,12 +198,14 @@ internal fun NewSessionSheet(
 }
 
 @Composable
-internal fun AgentSettingsSheet(
-    settings: AgentSettings,
+internal fun PickWorkingDirSheet(
+    currentDir: String,
+    recentDirs: List<String>,
     onDismiss: () -> Unit,
-    onUpdate: (AgentSettings) -> Unit,
+    onPick: (String) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var manual by remember { mutableStateOf(currentDir) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -212,24 +215,45 @@ internal fun AgentSettingsSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(
-                "设置",
+                "选择工作目录",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AgentColors.TextPrimary,
             )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Claude Code 将以此目录作为 cwd 运行命令、读写文件。",
+                fontSize = 12.sp,
+                color = AgentColors.TextHint,
+            )
             Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = manual,
+                onValueChange = { manual = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("例如 /home/user/project 或 D:/work", color = AgentColors.TextHint) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AgentColors.Primary.copy(alpha = 0.5f),
+                    unfocusedBorderColor = AgentColors.Divider,
+                    cursorColor = AgentColors.PrimaryDark,
+                ),
+            )
 
-            if (settings.recentDirs.isNotEmpty()) {
+            if (recentDirs.isNotEmpty()) {
                 Text(
-                    text = "最近使用的工作目录",
-                    fontSize = 13.sp,
+                    text = "最近使用",
+                    fontSize = 12.sp,
                     color = AgentColors.TextSecondary,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                 )
-                settings.recentDirs.forEach { dir ->
+                recentDirs.take(5).forEach { dir ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp),
+                            .clickable { manual = dir }
+                            .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -240,7 +264,7 @@ internal fun AgentSettingsSheet(
                         )
                         Text(
                             text = dir,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             color = AgentColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -248,20 +272,25 @@ internal fun AgentSettingsSheet(
                         )
                     }
                 }
-            } else {
-                Text(
-                    text = "暂无配置项",
-                    fontSize = 13.sp,
-                    color = AgentColors.TextHint,
-                )
             }
 
-            Spacer(Modifier.height(16.dp))
-            TextButton(
-                onClick = onDismiss,
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = { onPick(manual.trim()) },
+                enabled = manual.trim().isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AgentColors.Primary,
+                    contentColor = AgentColors.UserBubbleText,
+                    disabledContainerColor = AgentColors.SurfaceVariant,
+                ),
             ) {
-                Text("关闭", color = AgentColors.TextSecondary, fontWeight = FontWeight.Medium)
+                Text("应用", fontWeight = FontWeight.Medium)
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text("取消", color = AgentColors.TextSecondary)
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -350,5 +379,136 @@ internal fun AgentTypeBadge(agentType: AgentType?, size: Int = 16) {
                 fontWeight = FontWeight.Bold,
             )
         }
+    }
+}
+
+/**
+ * MQTT 连接信息弹窗（只读，排错用）。
+ *
+ * 显示当前 MQTT broker、端口、客户端 ID、用户名、协议类型、已订阅主题等。
+ * 不允许编辑 — 配置统一在 gateway 端 config.yaml 管理。
+ */
+@Composable
+internal fun MqttInfoSheet(
+    isConnected: Boolean,
+    info: com.example.chat.infra.mqtt.MqttManager.MqttConnectionInfo?,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val statusColor = if (isConnected) AgentColors.StatusSuccess else AgentColors.StatusDanger
+    val statusText = if (isConnected) "● 已连接" else "○ 未连接"
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = AgentColors.CardBackground,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "MQTT 连接信息",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AgentColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    statusText,
+                    fontSize = 12.sp,
+                    color = statusColor,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+
+            if (info == null) {
+                Text(
+                    text = "尚未发起过 MQTT 连接。等待连接或检查网络与配置。",
+                    fontSize = 13.sp,
+                    color = AgentColors.TextHint,
+                    modifier = Modifier.padding(vertical = 20.dp),
+                )
+            } else {
+                InfoRow("协议", if (info.useWebsocket) "WebSocket / MQTT" else "TCP / MQTT")
+                InfoRow("Broker 地址", info.serverAddr)
+                InfoRow(if (info.useWebsocket) "WebSocket 端口" else "TCP 端口",
+                    if (info.useWebsocket) info.websocketPort.toString() else info.port.toString())
+                InfoRow("完整 URI", info.serverUri)
+                HorizontalDivider(
+                    color = AgentColors.Divider.copy(alpha = 0.5f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+                InfoRow("客户端 ID", info.clientId)
+                InfoRow("用户名", info.username)
+                InfoRow("密码", info.password.map { '*' }.joinToString(""))
+                InfoRow("自动连接", if (info.autoConnect) "是" else "否")
+                HorizontalDivider(
+                    color = AgentColors.Divider.copy(alpha = 0.5f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+                Text(
+                    text = "已订阅主题",
+                    fontSize = 12.sp,
+                    color = AgentColors.TextSecondary,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(4.dp))
+                if (info.defaultTopics.isEmpty()) {
+                    Text(
+                        text = "（无）",
+                        fontSize = 12.sp,
+                        color = AgentColors.TextHint,
+                    )
+                } else {
+                    info.defaultTopics.forEach { topic ->
+                        Text(
+                            text = topic,
+                            fontSize = 11.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            color = AgentColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("关闭", color = AgentColors.TextSecondary, fontWeight = FontWeight.Medium)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = AgentColors.TextSecondary,
+            modifier = Modifier.width(96.dp),
+        )
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            color = AgentColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

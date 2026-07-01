@@ -27,7 +27,12 @@ sealed class ToolArtifact {
         val toolName: String,
         val serverId: String?,
         val serverName: String?,
-        val uiUri: String
+        val uiUri: String,
+        /**
+         * 关联的 Claude Code sessionId（仅 ClaudeCodeTool 调用时携带）
+         * MCP App HTML 端通过此 sessionId 调 pollClaudeStream 拉取流式状态。
+         */
+        val sessionId: String? = null,
     ) : ToolArtifact()
 
     /** 图片生成完成 */

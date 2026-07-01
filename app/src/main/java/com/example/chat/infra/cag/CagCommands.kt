@@ -1,6 +1,7 @@
 package com.example.chat.infra.cag
 
 import kotlinx.serialization.Contextual
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -53,6 +54,7 @@ data class CommandMetadata(
  * 命令载荷。
  * 与 Rust `Command` 枚举严格对齐。
  */
+@OptIn(ExperimentalSerializationApi::class)
 @JsonClassDiscriminator("type")
 @Serializable
 sealed class Command {
@@ -72,6 +74,7 @@ sealed class Command {
     @SerialName("SendMessage")
     data class SendMessage(
         val prompt: String,
+        @SerialName("working_dir") val workingDir: String? = null,
     ) : Command()
 
     @Serializable

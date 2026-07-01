@@ -101,11 +101,19 @@
                     tools:text="App Name" />
 
                 <ImageButton
+                    android:id="@+id/btnCollapse"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:padding="4dp"
+                    android:contentDescription="收起" />
+
+                <ImageButton
                     android:id="@+id/btnFloat"
                     android:layout_width="28dp"
                     android:layout_height="28dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_float_window"
+                    android:src="@drawable/ic_split_screen"
                     android:padding="4dp" />
 
                 <ImageButton
@@ -196,18 +204,42 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
 
-                <!-- Overlays (Floating, Expired, etc.) -->
-                <FrameLayout
-                    android:id="@+id/floatingOverlay"
+                <!-- Split Overlay：内容已分屏 -->
+                <LinearLayout
+                    android:id="@+id/splitOverlay"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="#F2FFFFFF"
+                    android:background="#FFFFFF"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="24dp"
                     android:visibility="gone">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:padding="24dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="内容已悬浮" android:textColor="#333333" android:textSize="16sp" android:textStyle="bold" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/btnRestoreFromFloat" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="还原到消息" app:icon="@drawable/ic_minimize" />
-                    </LinearLayout>
-                </FrameLayout>
+
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:src="@drawable/ic_split_screen"
+                        android:alpha="0.4"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="内容已分屏"
+                        android:textColor="#4A4642"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRestoreFromSplit"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:text="还原到消息"
+                        app:icon="@drawable/ic_minimize" />
+                </LinearLayout>
 
                 <!-- Error/Expired Overlay simplified -->
                 <FrameLayout

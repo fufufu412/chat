@@ -39,9 +39,6 @@ class DynamicSkillStore @Inject constructor(
 ) {
     companion object {
         private const val TAG = "DynamicSkillStore"
-        private const val SKILLS_DIR = "skills"
-        private const val SCRIPTS_SUBDIR = "scripts"
-        private const val SKILL_FILE = "SKILL.md"
 
         /** id 合法字符：小写字母、数字、下划线，2~40 字符 */
         private val ID_REGEX = Regex("^[a-z][a-z0-9_]{1,39}$")
@@ -56,7 +53,7 @@ class DynamicSkillStore @Inject constructor(
         private val ALLOWED_EXTENSIONS = setOf("py", "sh")
     }
 
-    private val rootDir: File get() = File(context.filesDir, SKILLS_DIR)
+    private val rootDir: File get() = SkillsPath.rootDir(context)
 
     private val gson = Gson()
 
@@ -83,14 +80,14 @@ class DynamicSkillStore @Inject constructor(
             // 静态 assets 的 id 不算动态（assets 由 AgentSkillLoader 自己加载）
             if (id in assetIds) return@forEach
 
-            val skillMdFile = File(dir, SKILL_FILE)
+            val skillMdFile = File(dir, SkillsPath.SKILL_MD)
             if (!skillMdFile.exists()) return@forEach
 
             try {
                 val md = skillMdFile.readText()
                 val entry = parseToEntry(id, md) ?: return@forEach
                 // ★ 扫描 scripts 子目录，填充 scripts 列表
-                val scriptDir = File(dir, SCRIPTS_SUBDIR)
+                val scriptDir = File(dir, SkillsPath.SCRIPTS)
                 val scripts = if (scriptDir.exists() && scriptDir.isDirectory) {
                     scriptDir.listFiles { f -> f.isFile }?.map { it.name }?.sorted() ?: emptyList()
                 } else emptyList()
@@ -166,10 +163,10 @@ class DynamicSkillStore @Inject constructor(
             if (skillDir.exists()) skillDir.deleteRecursively()
             skillDir.mkdirs()
 
-            File(skillDir, SKILL_FILE).writeText(skillMd)
+            File(skillDir, SkillsPath.SKILL_MD).writeText(skillMd)
 
             if (scripts.isNotEmpty()) {
-                val scriptDir = File(skillDir, SCRIPTS_SUBDIR)
+                val scriptDir = File(skillDir, SkillsPath.SCRIPTS)
                 scriptDir.mkdirs()
                 scripts.forEach { sf ->
                     val target = File(scriptDir, sf.filename)
@@ -178,6 +175,17 @@ class DynamicSkillStore @Inject constructor(
                         throw IllegalStateException("脚本路径越界: ${sf.filename}")
                     }
                     target.writeText(sf.content)
+                }
+                // ★ 复制共享 output.py 到脚本目录,通过 Python sys.path[0] 自动可导入
+                try {
+                    context.assets.open(SkillsPath.assetLibPath(SkillsPath.OUTPUT_PY)).use { input ->
+                        File(scriptDir, SkillsPath.OUTPUT_PY).outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    Log.d(TAG, "已复制 output.py 到 $id/scripts/")
+                } catch (e: Exception) {
+                    Log.w(TAG, "复制 output.py 到 $id/scripts/ 失败: ${e.message}")
                 }
             }
         } catch (e: Exception) {
@@ -302,9 +310,9 @@ class DynamicSkillStore @Inject constructor(
     private fun loadAssetIds(): Set<String> {
         assetIdsCache?.let { return it }
         val ids = try {
-            context.assets.list(SKILLS_DIR)
+            context.assets.list(SkillsPath.RELATIVE_ROOT)
                 ?.filter { dir ->
-                    context.assets.list("$SKILLS_DIR/$dir")?.contains(SKILL_FILE) == true
+                    context.assets.list(SkillsPath.assetSkillDir(dir))?.contains(SkillsPath.SKILL_MD) == true
                 }?.toSet() ?: emptySet()
         } catch (e: Exception) {
             Log.w(TAG, "扫描 assets skill 失败: ${e.message}")
@@ -331,14 +339,38 @@ class DynamicSkillStore @Inject constructor(
     /**
      * 从 JSON 字符串解析脚本列表，工具入口使用。
      * 接受 `[{"filename":"x.py","content":"..."}]` 形式。
+     *
+     * Gson 不感知 Kotlin 非空约束，反序列化后需要逐项校验：
+     * - filename / content 不为 null
+     * - 文件名合法、扩展名受支持、大小不超限
      */
     fun parseScriptsJson(json: String): Result<List<ScriptFile>> {
         if (json.isBlank() || json.trim() == "[]") return Result.success(emptyList())
-        return try {
-            val arr = gson.fromJson(json, Array<ScriptFile>::class.java)
-            Result.success(arr?.toList() ?: emptyList())
+        val arr = try {
+            gson.fromJson(json, Array<ScriptFile>::class.java)
         } catch (e: JsonSyntaxException) {
-            Result.failure(IllegalArgumentException("scripts JSON 解析失败: ${e.message}"))
+            return Result.failure(IllegalArgumentException("scripts JSON 解析失败: ${e.message}"))
         }
+        if (arr == null) return Result.success(emptyList())
+
+        val errors = mutableListOf<String>()
+        val result = mutableListOf<ScriptFile>()
+        arr.forEachIndexed { i, sf ->
+            // Gson 可能注入 null 到 non-null 字段
+            if (sf.filename == null || sf.content == null) {
+                errors.add("第${i + 1}项：缺少 filename 或 content 字段")
+                return@forEachIndexed
+            }
+            val err = validateScript(sf)
+            if (err != null) {
+                errors.add("第${i + 1}项（${sf.filename}）：$err")
+            } else {
+                result.add(sf)
+            }
+        }
+        if (errors.isNotEmpty()) {
+            return Result.failure(IllegalArgumentException("脚本列表校验失败: ${errors.joinToString("; ")}"))
+        }
+        return Result.success(result)
     }
 }

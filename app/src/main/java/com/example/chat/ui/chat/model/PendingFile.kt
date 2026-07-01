@@ -7,6 +7,7 @@ import android.net.Uri
  */
 data class PendingFile(
     val uri: Uri,                    // 复制到本地后的 file:// URI
+    val localFilePath: String? = null, // 共享存储上的真实路径（供 Termux/Shizuku 等外部工具使用）
     val fileName: String,            // 文件名（含扩展名）
     val fileType: String,            // 扩展名（小写，无点）
     val fileSize: Long,              // 文件大小（字节）

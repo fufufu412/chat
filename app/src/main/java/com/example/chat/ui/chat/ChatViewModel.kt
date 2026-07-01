@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.agent.tool.artifact.ToolArtifact
 import com.example.chat.core.agent.tool.artifact.ToolArtifactBus
+import com.example.chat.core.agent.tool.artifact.McpAppInterceptor
 import com.example.chat.core.chat.ChatOrchestrator
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.sticker.StickerEmotionMapping
@@ -72,6 +73,8 @@ class ChatViewModel @Inject constructor(
     val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer,
     // 工具 artifact 事件总线（拦截器链产物：文件/MCP App/图片）
     private val toolArtifactBus: ToolArtifactBus,
+    // MCP App 去重拦截器（用于 session 切换时清空去重记录）
+    private val mcpAppInterceptor: McpAppInterceptor,
     // 灵动岛管理器（用于多任务状态显示）
     private val floatingLiveIslandManager: FloatingLiveIslandManager,
     // 错误分类与展示（统一路由失败到 UiError）
@@ -383,7 +386,8 @@ class ChatViewModel @Inject constructor(
             mcpAppUri = artifact.uiUri,
             mcpAppServerId = artifact.serverId,
             mcpAppToolName = artifact.serverName,
-            mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
+            mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L,
+            mcpAppSessionId = artifact.sessionId,
         )
         orchestrator.saveMessage(msg, sessionId)
         _uiState.update { state ->
@@ -1421,6 +1425,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             val result = orchestrator.switchRole(roleId)
             result.onSuccess { sessionId ->
+                mcpAppInterceptor.clearDedupKeys()  // 角色切换 → 清空 MCP App 去重记录
                 _uiState.update {
                     it.copy(
                         currentRole = orchestrator.getCurrentRole(),
@@ -1468,6 +1473,7 @@ class ChatViewModel @Inject constructor(
             orchestrator.clearSession(sessionId)
         }
         preferencesStorage.orchestratorTokensUsed = 0
+        mcpAppInterceptor.clearDedupKeys()  // 清空 MCP App 去重记录，下次调用重新创建面板
         _uiState.update {
             it.copy(messages = emptyList(), orchestratorTokensUsed = 0)
         }

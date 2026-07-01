@@ -6,6 +6,7 @@ import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
 import com.example.chat.core.agent.skill.DynamicSkillStore
+import com.example.chat.core.agent.skill.SkillsPath
 import com.example.chat.core.agent.tool.ToolStructuredResult
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -13,27 +14,27 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 技能生成器工具的结构化返回结果
  *
  * - [userMessage] LLM 可见的友好摘要（与 FileTool 行为对齐）
- * - [skillMdPath] / [scriptPaths] 等元数据走 [extra] 通道，LLM 不可见
- *   系统通过 AgentChatCoordinator.onToolExtra 把这些路径转成 onFileCreated 回调，
+ * - [extra] 传递标识符（skillId / scriptNames），消费者通过 [SkillsPath] 解析真实路径
+ *   系统通过 AgentChatCoordinator.onToolExtra 把这些信息转成 onFileCreated 回调，
  *   让 SKILL.md 和每个脚本在聊天界面渲染成文件卡片。
  *
- * 历史变更：旧版本返回纯 String，UI 完全看不到生成的文件，对用户不透明。
- * 现版本沿用 [ToolStructuredResult] 三通道约定，与 FileTool.CreateFileResult 同构。
+ * 路径管理策略（类 Windows %APPDATA% 模式）：
+ * 不再在 extra 中传递完整绝对路径，而是传递 skillId + scriptNames 标识符，
+ * 由 [com.example.chat.core.agent.skill.SkillsPath] 统一解析真实文件路径。
+ * 所有组件共享同一套路径解析逻辑，杜绝各自硬编码。
  */
 data class SkillOperationResult(
     override val userMessage: String,
     val operation: String,
     val skillId: String,
     val skillName: String,
-    val skillMdPath: String,
     val skillMdSize: Long,
-    val scriptPaths: List<ScriptFileInfo>,
+    val scriptNames: List<String>,
     val requirements: List<String>,
     val isError: Boolean = false,
 ) : ToolStructuredResult {
@@ -42,28 +43,18 @@ data class SkillOperationResult(
             KEY_OPERATION to operation,
             KEY_SKILL_ID to skillId,
             KEY_SKILL_NAME to skillName,
-            KEY_SKILL_MD_PATH to skillMdPath,
             KEY_SKILL_MD_SIZE to skillMdSize,
-            KEY_SCRIPT_PATHS to scriptPaths,
+            KEY_SCRIPT_NAMES to scriptNames,
             KEY_REQUIREMENTS to requirements,
             KEY_IS_ERROR to isError,
         )
-
-    /** 单个脚本的文件元信息（path / name / size / ext） */
-    data class ScriptFileInfo(
-        val filePath: String,
-        val fileName: String,
-        val fileSize: Long,
-        val fileType: String,
-    )
 
     companion object {
         const val KEY_OPERATION = "operation"
         const val KEY_SKILL_ID = "skillId"
         const val KEY_SKILL_NAME = "skillName"
-        const val KEY_SKILL_MD_PATH = "skillMdPath"
         const val KEY_SKILL_MD_SIZE = "skillMdSize"
-        const val KEY_SCRIPT_PATHS = "scriptPaths"
+        const val KEY_SCRIPT_NAMES = "scriptNames"
         const val KEY_REQUIREMENTS = "requirements"
         const val KEY_IS_ERROR = "isError"
 
@@ -78,9 +69,8 @@ data class SkillOperationResult(
             operation = "",
             skillId = "",
             skillName = "",
-            skillMdPath = "",
             skillMdSize = 0L,
-            scriptPaths = emptyList(),
+            scriptNames = emptyList(),
             requirements = emptyList(),
             isError = true,
         )
@@ -105,8 +95,6 @@ class SkillGeneratorTool(private val context: Context) {
 
     companion object {
         private const val TAG = "SkillGeneratorTool"
-        private const val SKILL_FILE_NAME = "SKILL.md"
-        private const val SCRIPTS_SUBDIR = "scripts"
     }
 
     @EntryPoint
@@ -211,9 +199,8 @@ class SkillGeneratorTool(private val context: Context) {
                     operation = SkillOperationResult.OP_DELETE,
                     skillId = id,
                     skillName = "",
-                    skillMdPath = "",
                     skillMdSize = 0L,
-                    scriptPaths = emptyList(),
+                    scriptNames = emptyList(),
                     requirements = emptyList(),
                     isError = false,
                 )
@@ -223,24 +210,26 @@ class SkillGeneratorTool(private val context: Context) {
     }
 
     /**
-     * 列出所有动态 skill
+     * 列出所有动态 skill（含路径）
      */
     @ToolMethod(
         title = "列出动态技能",
-        description = "列出所有动态生成的 skill（非内置）"
+        description = "列出所有动态生成的 skill（非内置），包含 SKILL.md 所在路径"
     )
     fun listDynamicSkills(): String {
         val skills = store.listDynamic()
         if (skills.isEmpty()) return "当前无动态 skill。"
         return skills.joinToString("\n") { entry ->
             val meta = entry.metadata
+            val path = SkillsPath.skillDir(context, entry.skillDir).absolutePath
             val scripts = if (entry.scripts.isNotEmpty()) " [${entry.scripts.size}个脚本]" else ""
-            "- ${entry.skillDir}: ${meta.name}$scripts（${meta.description.take(60)}）"
+            "- ${entry.skillDir}: ${meta.name}$scripts\n  路径: $path"
         }.let { "当前 ${skills.size} 个动态 skill：\n$it" }
     }
 
     /**
-     * 构造成功结果：聚合 skillMd 与脚本路径，让 UI 层把它们转成文件卡片。
+     * 构造成功结果：只传标识符（skillId + scriptNames），
+     * FilePathInterceptor 通过 SkillsPath 统一解析真实路径。
      */
     private fun buildResult(
         id: String,
@@ -248,28 +237,15 @@ class SkillGeneratorTool(private val context: Context) {
         entry: com.example.chat.core.agent.skill.SkillEntry,
         scripts: List<DynamicSkillStore.ScriptFile>,
     ): SkillOperationResult {
-        val skillDir = File(File(context.filesDir, "skills"), id)
-        val skillMdFile = File(skillDir, SKILL_FILE_NAME)
-        val skillMdPath = skillMdFile.absolutePath
-        val skillMdSize = if (skillMdFile.exists()) skillMdFile.length() else 0L
-
-        // ★ 先 SKILL.md 自身，再按 scripts 顺序发出，便于 UI 排序稳定
-        val scriptInfos = scripts.map { sf ->
-            val scriptFile = File(File(skillDir, SCRIPTS_SUBDIR), sf.filename)
-            val size = if (scriptFile.exists()) scriptFile.length() else sf.content.toByteArray().size.toLong()
-            SkillOperationResult.ScriptFileInfo(
-                filePath = scriptFile.absolutePath,
-                fileName = sf.filename,
-                fileSize = size,
-                fileType = sf.filename.substringAfterLast('.', "").lowercase().ifEmpty { "txt" },
-            )
-        }
+        val mdFile = SkillsPath.skillMdFile(context, id)
+        val skillMdSize = if (mdFile.exists()) mdFile.length() else 0L
+        val scriptNames = scripts.map { it.filename }
 
         val sb = StringBuilder()
         val verb = if (operation == SkillOperationResult.OP_UPDATE) "已更新" else "已创建"
         sb.appendLine("✓ 技能『${entry.metadata.name}』（id=$id）$verb")
-        if (scriptInfos.isNotEmpty()) {
-            sb.appendLine("  脚本: ${scriptInfos.joinToString { it.fileName }}")
+        if (scriptNames.isNotEmpty()) {
+            sb.appendLine("  脚本: ${scriptNames.joinToString()}")
         }
         val req = entry.metadata.requirements
         if (req.isNotEmpty()) {
@@ -281,9 +257,8 @@ class SkillGeneratorTool(private val context: Context) {
             operation = operation,
             skillId = id,
             skillName = entry.metadata.name,
-            skillMdPath = skillMdPath,
             skillMdSize = skillMdSize,
-            scriptPaths = scriptInfos,
+            scriptNames = scriptNames,
             requirements = req,
             isError = false,
         )

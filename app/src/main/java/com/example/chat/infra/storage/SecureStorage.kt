@@ -589,6 +589,16 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_EMOTION_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_EMOTION_ENABLED, value).apply()
 
+    /**
+     * Claude Code Agent 工作目录（远端 Windows 路径）
+     *
+     * 在 [com.example.chat.ui.settings.SettingsActivity] 中由用户配置。
+     * 留空时 ClaudeCodeTool 拒绝执行（避免 LLM 幻觉路径）。
+     */
+    var claudeCodeWorkingDir: String?
+        get() = prefs.getString(KEY_CLAUDE_CODE_WORKING_DIR, null)
+        set(value) = prefs.edit().putString(KEY_CLAUDE_CODE_WORKING_DIR, value?.takeIf { it.isNotBlank() }).apply()
+
     var emotionRecognitionProvider: String
         get() = prefs.getString(KEY_EMOTION_PROVIDER, "openai") ?: "openai"
         set(value) = prefs.edit().putString(KEY_EMOTION_PROVIDER, value).apply()
@@ -690,6 +700,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
         private const val KEY_CAG_USER_ID = "cag_user_id"
         private const val KEY_CAG_DEVICE_ID = "cag_device_id"
+        private const val KEY_CLAUDE_CODE_WORKING_DIR = "claude_code_working_dir"
         private const val KEY_AGENT_SESSIONS_JSON = "agent_sessions_json"
         private const val KEY_AGENT_ACTIVE_SESSION_ID = "agent_active_session_id"
         private const val KEY_AGENT_WORKING_DIR = "agent_working_dir"
@@ -757,7 +768,20 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_ARTIFACT_MAX_BYTES = "artifact_max_bytes"
         // SSH 后端 stale 阈值（秒），见 SshTermuxBackend 连接复用判断
         private const val KEY_TERMUX_SSH_STALE_SECONDS = "termux_ssh_stale_seconds"
+        // Loading 动画配置
+        private const val KEY_LOADING_ANIMATION_TYPE = "loading_animation_type"
+        private const val KEY_LOADING_ANIMATION_CUSTOM_PATH = "loading_animation_custom_path"
     }
+
+    /** loading 动画类型: "video" 或 "gif" */
+    var loadingAnimationType: String
+        get() = prefs.getString(KEY_LOADING_ANIMATION_TYPE, "video") ?: "video"
+        set(value) = prefs.edit().putString(KEY_LOADING_ANIMATION_TYPE, value).apply()
+
+    /** 自定义 GIF 文件路径（null 表示使用内置 nothing.gif） */
+    var loadingAnimationCustomPath: String?
+        get() = prefs.getString(KEY_LOADING_ANIMATION_CUSTOM_PATH, null)
+        set(value) = prefs.edit().putString(KEY_LOADING_ANIMATION_CUSTOM_PATH, value).apply()
 
     var userAvatarPath: String?
         get() = prefs.getString(KEY_USER_AVATAR, null)

@@ -27,6 +27,10 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,6 +89,47 @@ internal fun SessionDrawerContent(
                 )
             }
             HorizontalDivider(color = AgentColors.Divider, thickness = 1.dp)
+
+            // 工作目录仅在新建会话时配置，活跃会话展示一行只读的工作目录
+            val active = sessions.find { it.id == activeSession }
+            if (active != null) {
+                Surface(
+                    color = AgentColors.SurfaceVariant.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_folder),
+                            contentDescription = null,
+                            tint = AgentColors.PrimaryDark,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "工作目录",
+                                fontSize = 10.sp,
+                                color = AgentColors.DrawerItemSubtext,
+                            )
+                            Text(
+                                text = active.workingDir.ifBlank { "未设置" },
+                                fontSize = 12.sp,
+                                color = if (active.workingDir.isBlank()) AgentColors.StatusDanger else AgentColors.DrawerItemText,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = AgentColors.Divider, thickness = 0.5.dp)
+            }
 
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),

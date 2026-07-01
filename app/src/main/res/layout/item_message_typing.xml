@@ -17,24 +17,20 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Thinking Video：基础尺寸 115×205 dp（保持原始素材宽高比 0.561），
-         圆角由 ViewHolder 注入；无阴影。
-         实际尺寸由 TypingMessageViewHolder.applyThinkingVideoSize() 按屏幕宽度动态计算：
-         width = screenWidth × 0.18，clamp 到 [115dp, 200dp]，
-         height = width × 205/115 严格保持 115:205 比例，避免 TextureView 拉伸变形。 -->
-    <TextureView
+    <!-- Thinking GIF：由 ViewHolder 动态测量 GIF 实际比例并调整视图宽高。
+         宽度按 GIF 原始宽高比计算（高度 = 终端高度），确保不裁剪、不留白。
+         centerCrop 此时不会产生实际裁剪（比例已对齐），起防御作用。 -->
+    <ImageView
         android:id="@+id/thinkingVideo"
         android:layout_width="115dp"
         android:layout_height="205dp"
         android:layout_marginStart="10dp"
+        android:scaleType="centerCrop"
+        android:visibility="gone"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintTop_toTopOf="@id/avatar" />
 
-    <!-- 终端卡片：宽度 = 屏宽 - paddings - avatar - 视频宽 - margins，1:1 正方形；
-         最大宽度从原 200dp 提升到 440dp，让平板/大屏按屏宽自适应扩展。
-         屏宽 360dp（手机）：终端 ≈ 161×161dp（与原始 200dp 接近，因视频占位稍小）。
-         屏宽 800dp（平板）：终端 ≈ 562×562dp → 被 maxWidth 限到 440×440dp。
-         屏宽 1280dp（折叠屏）：终端被 maxWidth 限到 440×440dp，保持视觉协调。
+    <!-- 终端卡片：
          背景使用 Mac 风格边框（bg_terminal.xml：1.5dp 深色边框 + 14dp 圆角 + 内部渐变）。-->
     <LinearLayout
         android:id="@+id/terminalCard"
@@ -52,8 +48,7 @@
         app:layout_constraintWidth_default="spread"
         app:layout_constraintWidth_max="440dp">
 
-        <!-- 标题栏：macOS 三色灯 + 居中标题 + Apple logo
-             时尚薯风格：去掉底色让彩色药丸透出，标题文字加深 + 加阴影保证可读性 -->
+        <!-- 标题栏：macOS 三色灯 + 居中标题 + Apple logo -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -86,7 +81,7 @@
                     android:background="@drawable/dot_macos_green" />
             </LinearLayout>
 
-            <!-- 居中标题：深色 + 微阴影，在彩色药丸上仍清晰 -->
+            <!-- 居中标题 -->
             <TextView
                 android:id="@+id/terminalTitle"
                 android:layout_width="wrap_content"
@@ -115,11 +110,7 @@
                 app:tint="#3A3A3C" />
         </FrameLayout>
 
-        <!-- 时尚薯风格：去掉标题栏下方的分隔线，让彩色药丸背景贯穿终端卡片 -->
-
-        <!-- 骨架加载动画：容器本身保留，子 view 由 TypingMessageViewHolder.applySkeletonRows()
-             按终端实际尺寸动态填充（条数 = (终端高 - 标题栏) / (12dp + 10dp)，最少 3 条）。
-             固定的 3 条骨架在 440dp 终端上只占 66dp，浪费 374dp 空白，违背自适应初衷。 -->
+        <!-- 骨架加载动画 -->
         <LinearLayout
             android:id="@+id/terminalSkeleton"
             android:layout_width="match_parent"
@@ -130,7 +121,7 @@
             android:paddingHorizontal="16dp"
             android:visibility="visible" />
 
-        <!-- 内容区：流式日志，撑满剩余空间（weight=1） -->
+        <!-- 内容区 -->
         <com.example.chat.ui.chat.widget.TerminalLogView
             android:id="@+id/terminalLog"
             android:layout_width="match_parent"

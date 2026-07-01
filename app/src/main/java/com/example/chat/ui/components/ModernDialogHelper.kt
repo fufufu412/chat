@@ -351,8 +351,11 @@ object ModernDialogHelper {
                 inputLayout.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE
                 editInput.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             } else {
+                // 非密码场景：必须用 TYPE_CLASS_TEXT，否则 EditText 只接受数字，
+                // 会导致用户无法粘贴/输入路径、URL、API Key 等任意文本。
+                // 旧代码误写为 TYPE_CLASS_NUMBER，是历史 bug。
                 inputLayout.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_NONE
-                editInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                editInput.inputType = android.text.InputType.TYPE_CLASS_TEXT
             }
 
             // 取消按钮

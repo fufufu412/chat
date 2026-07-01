@@ -2,7 +2,12 @@ package com.example.chat.ui.chat.manager
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.annotation.RequiresApi
 import com.example.chat.infra.file.FileParser
 import com.example.chat.ui.chat.model.ParseState
 import com.example.chat.ui.chat.model.PendingFile
@@ -10,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * 管理待发送文件：校验、复制到本地、异步解析、发送前校验。
@@ -22,6 +28,15 @@ class FilePreviewManager(private val context: Context) {
         const val MAX_SINGLE_FILE_BYTES = 5L * 1024 * 1024   // 5MB
         const val MAX_TOTAL_BYTES = 15L * 1024 * 1024        // 15MB
         const val PARSE_TIMEOUT_MS = 30_000L
+
+        /** 共享存储上的上传目录（相对路径），Termux/Shizuku 均可访问 */
+        const val SHARED_RELATIVE_PATH = "Documents/ChatApp"
+
+        /** 文件名中哈希前缀的字符数（取 SHA-256 前 N 位） */
+        private const val HASH_NAME_LENGTH = 12
+
+        /** 匹配系统自动追加的重名标记，如 ` (1)`, ` (2)` 等（紧在扩展名前） */
+        private val DUPLICATE_MARKER_REGEX = Regex("""\s*\(\d+\)(?=\.[^.]+$)""")
 
         /** 纯校验逻辑（可单测）：新文件能否加入 */
         fun validateNewFile(
@@ -99,7 +114,18 @@ class FilePreviewManager(private val context: Context) {
         fileName.substringAfterLast('.', "").lowercase()
 
     /**
-     * 校验并把 URI 复制到 cacheDir/files/，创建 PENDING 的 PendingFile。
+     * 校验并把 URI 复制到共享存储 /sdcard/Documents/ChatApp/，创建 PENDING 的 PendingFile。
+     *
+     * 文件名 = SHA-256 哈希前 12 位 + 原始文件名，保证：
+     * - 同一文件重复上传自动去重（同名覆盖）
+     * - 路径确定，LLM 始终拿到真实路径
+     *
+     * Android 10+（API 29+）：使用 MediaStore 写入，无需额外权限
+     * Android 9-（API 26-28）：直接写入，需 WRITE_EXTERNAL_STORAGE（manifest 已声明）
+     *   若权限不足则兜底回退到 cacheDir/files/（原行为）
+     *
+     * 共享路径可供 Termux（~/storage/shared/Documents/ChatApp/）和
+     * ShellTool/Shizuku（/sdcard/Documents/ChatApp/）直接访问。
      */
     suspend fun addFile(uri: Uri): AddResult = withContext(Dispatchers.IO) {
         val (name, size) = queryNameAndSize(uri)
@@ -111,10 +137,14 @@ class FilePreviewManager(private val context: Context) {
         if (!FileParser.isSupported(ext)) {
             return@withContext AddResult.Rejected(ValidationResult.Ok, unsupported = true)
         }
-        val localUri = copyToLocal(uri, name) ?: return@withContext AddResult.CopyFailed
+        // 对原始文件名归一化：去掉哈希前缀 + 去掉系统重名标记 (1)
+        val displayName = name.replace(DUPLICATE_MARKER_REGEX, "")
+        val (localUri, localPath) = copyToLocal(uri, displayName)
+            ?: return@withContext AddResult.CopyFailed
         val pending = PendingFile(
             uri = localUri,
-            fileName = name,
+            localFilePath = localPath,
+            fileName = displayName,  // 存归一化后的名，LLM 看到的文件名更干净
             fileType = ext,
             fileSize = size,
             parseState = ParseState.PENDING
@@ -123,14 +153,123 @@ class FilePreviewManager(private val context: Context) {
         AddResult.Added(pending)
     }
 
-    private fun copyToLocal(uri: Uri, name: String): Uri? = try {
-        val input = context.contentResolver.openInputStream(uri) ?: return null
-        val dir = File(context.cacheDir, "files").apply { mkdirs() }
-        val out = File(dir, "${System.currentTimeMillis()}_$name")
-        out.outputStream().use { input.copyTo(it) }
-        Uri.fromFile(out)
-    } catch (e: Exception) {
-        null
+    /**
+     * 读取文件内容 → 计算 SHA-256 哈希 → 以哈希前缀命名 → 写入目标目录。
+     *
+     * 同一内容即使多次上传也只会产生同一文件名，天然去重且路径确定。
+     * 兼容场景：第二次上传时 name 可能已含哈希前缀（MediaStore DISPLAY_NAME 回读），
+     * 会先剥离再拼接，防止堆叠成 hash_hash_原名。
+     */
+    private fun copyToLocal(uri: Uri, name: String): Pair<Uri, String>? {
+        val bytes = try {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: Exception) { null } ?: return null
+        val hash = sha256Hex(bytes).take(HASH_NAME_LENGTH)
+        // 剥离 name 中已存在的所有哈希前缀（兼容二次上传 MediaStore DISPLAY_NAME 回读），
+        // 使用 (?:...)+ 量词防止任何堆叠场景。
+        val cleanName = name.replace(Regex("^(?:[0-9a-f]{12}_)+"), "")
+        val fileName = "${hash}_$cleanName"
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            copyToLocalViaMediaStore(fileName, bytes)
+        } else {
+            copyToLocalDirect(fileName, bytes) ?: copyToLocalLegacy(fileName, bytes)
+        }
+    }
+
+    /**
+     * API 29+：通过 MediaStore 写入共享存储。
+     * 文件最终在 /storage/emulated/0/Documents/ChatApp/{hash}_{name}。
+     * 已存在同名文件时直接复用（去重）。
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun copyToLocalViaMediaStore(fileName: String, bytes: ByteArray): Pair<Uri, String>? {
+        val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/ChatApp"
+        val resolver = context.contentResolver
+
+        // 查重：同路径 + 同名文件已存在则直接复用
+        val existing = queryExistingDownload(resolver, relativePath, fileName)
+        if (existing != null) {
+            val realPath = "${Environment.getExternalStorageDirectory()}/$relativePath/$fileName"
+            return existing to realPath
+        }
+
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return null
+
+        try {
+            resolver.openOutputStream(itemUri)?.use { it.write(bytes) }
+                ?: run { resolver.delete(itemUri, null, null); return null }
+        } catch (e: Exception) {
+            resolver.delete(itemUri, null, null)
+            return null
+        }
+
+        values.clear()
+        values.put(MediaStore.Downloads.IS_PENDING, 0)
+        resolver.update(itemUri, values, null, null)
+
+        val realPath = "${Environment.getExternalStorageDirectory()}/$relativePath/$fileName"
+        return itemUri to realPath
+    }
+
+    /** 查询 MediaStore 中是否已存在同名文件，返回其 content URI。 */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryExistingDownload(
+        resolver: android.content.ContentResolver,
+        relativePath: String,
+        fileName: String
+    ): Uri? {
+        val projection = arrayOf(MediaStore.Downloads._ID)
+        val selection = "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.DISPLAY_NAME} = ?"
+        val selArgs = arrayOf(relativePath, fileName)
+        resolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            projection, selection, selArgs, null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val id = cursor.getLong(0)
+                return Uri.withAppendedPath(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    id.toString()
+                )
+            }
+        }
+        return null
+    }
+
+    /** API 26-28：直接写入 /sdcard/Documents/ChatApp/（需 WRITE_EXTERNAL_STORAGE），已存在则跳过。 */
+    private fun copyToLocalDirect(fileName: String, bytes: ByteArray): Pair<Uri, String>? {
+        return try {
+            val dir = File(Environment.getExternalStorageDirectory(), SHARED_RELATIVE_PATH)
+                .apply { mkdirs() }
+            val target = File(dir, fileName)
+            if (!target.exists()) target.writeBytes(bytes)
+            Uri.fromFile(target) to target.absolutePath
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 兜底：回退到 cacheDir/files/，已存在则跳过。 */
+    private fun copyToLocalLegacy(fileName: String, bytes: ByteArray): Pair<Uri, String>? {
+        return try {
+            val dir = File(context.cacheDir, "files").apply { mkdirs() }
+            val target = File(dir, fileName)
+            if (!target.exists()) target.writeBytes(bytes)
+            Uri.fromFile(target) to target.absolutePath
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        return md.digest(bytes).joinToString("") { "%02x".format(it) }
     }
 
     /**
@@ -173,6 +312,7 @@ class FilePreviewManager(private val context: Context) {
             .filter { it.parseState == ParseState.SUCCESS }
             .map {
                 FileParser.LLMFile(
+                    filePath = it.localFilePath,
                     fileName = it.fileName,
                     fileType = it.fileType,
                     fileSizeBytes = it.fileSize,

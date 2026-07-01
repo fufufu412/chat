@@ -124,6 +124,7 @@ data class ChatUiMessage(
     val mcpAppServerId: String? = null,  // MCP Server ID
     val mcpAppToolName: String? = null,  // MCP 服务名称（用于显示）
     val mcpAppTtlExpiresAt: Long = 0L,    // TTL 过期时间戳（类似 Redis TTL，点击重新加载时续期）
+    val mcpAppSessionId: String? = null,  // Claude Code sessionId（ClaudeCodeTool 专属，HTML 端用于轮询流式状态）
 
     // 文件消息信息
     val filePath: String? = null,

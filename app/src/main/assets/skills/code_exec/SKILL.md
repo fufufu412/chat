@@ -22,19 +22,6 @@ metadata:
 | `execute` | Python/pip/curl/grep/cat 等用户态工具，或显式说"用 termux" |
 | `executeCommand` | `am start`、`input keyevent`、`pm list`、`dumpsys` 等需要 ADB 权限的系统命令，或显式说"用 adb / shizuku" |
 
-## 何时使用 / 不使用
-
-**使用本 skill**：
-- 用户主动要求执行某条命令（"跑一下 `df -h`"、"试试 ping baidu.com"）
-- 调试场景：检查环境变量、文件存在性、网络连通性
-- 临时一次性脚本，不值得封装成 skill
-- 通过 `am start` 打开某个 URI / Intent
-
-**不要使用本 skill**：
-- 任务匹配现有 skill（天气、网页抓取、音乐搜索等）→ 加载那个 skill 用 `executeScript`
-- 调用 skill 内置脚本 → 用 `executeScript`，不要手写 `python /path/to/skill/scripts/xxx.py`
-- 在应用内做 UI 点击/输入 → 加载 `device_control_a11y` 或 `device_control_vision`
-
 ## 安全约束
 
 - Termux `execute`：白名单（python / ls / cat / grep / curl 等只读命令）直接执行；其它需用户授权；黑名单（`rm -rf /`、`dd if=`、`reboot` 等）直接拒绝

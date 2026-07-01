@@ -41,6 +41,9 @@ object MCPAppsProtocol {
     const val METHOD_UI_RESOURCE_TEARDOWN = "ui/resource-teardown"
     const val METHOD_UI_INITIALIZED = "ui/notifications/initialized"  // UI 初始化完成通知
     const val METHOD_UI_HOST_CONTEXT_CHANGED = "ui/notifications/host-context-changed"  // Host 上下文变化
+    // Host 在 WebView 加载完成后推送：携带 instance 关联的 sessionId 等上下文
+    // 供 ClaudeCodeTool 之类的本地工具用——HTML 端拿到后调 pollClaudeStream({sessionId})
+    const val METHOD_UI_INSTANCE_CONTEXT = "ui/notifications/instance-context"
 }
 
 /**

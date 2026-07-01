@@ -156,6 +156,7 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 # 文件解析
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 poi-ooxml = { group = "org.apache.poi", name = "poi-ooxml", version.ref = "poi" }
+poi-scratchpad = { group = "org.apache.poi", name = "poi-scratchpad", version.ref = "poi" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 
 # WebView(用于 WebViewAssetLoader 把 assets/file_preview/ 映射到 https://appassets.androidplatform.net/assets/)

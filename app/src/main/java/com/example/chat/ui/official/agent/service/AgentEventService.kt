@@ -23,11 +23,14 @@ import com.example.chat.ui.official.agent.model.TaskState
 import com.example.chat.ui.official.agent.storage.AgentStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import javax.inject.Inject
@@ -74,6 +77,44 @@ class AgentEventService @Inject constructor(
     private val _tasks = MutableStateFlow<Map<TaskId, AgentTask>>(emptyMap())
     val tasks: StateFlow<Map<TaskId, AgentTask>> = _tasks.asStateFlow()
 
+    /**
+     * 当前活跃 session 最近一次 TaskStarted 上报的模型名（用于 UI "已连接到 xxx"）。
+     * 派生自 [_tasks] + [_activeSession]，无需手动维护。
+     */
+    val currentModel: StateFlow<String?> = kotlinx.coroutines.flow.combine(_tasks, _activeSession) { tasks, activeId ->
+        if (activeId == null) return@combine null
+        tasks.values
+            .filter { it.sessionId == activeId && !it.model.isNullOrBlank() }
+            .maxByOrNull { it.createdAt }
+            ?.model
+    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+
+    /**
+     * 当前活跃 session 的工作目录（用于输入框显示）。
+     */
+    val currentWorkingDir: StateFlow<String> = combine(_sessions, _activeSession) { sessions, activeId ->
+        if (activeId == null) return@combine ""
+        sessions.find { it.id == activeId }?.workingDir.orEmpty()
+    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, "")
+
+    /**
+     * 更新活跃 session 的工作目录，并把该目录加入最近列表。
+     */
+    fun updateActiveSessionWorkingDir(dir: String) {
+        val sid = _activeSession.value ?: return
+        val session = _sessions.value.find { it.id == sid } ?: return
+        if (dir.isBlank() || dir == session.workingDir) return
+        val updated = session.copy(workingDir = dir)
+        store.upsertSession(updated)
+        _sessions.value = store.listSessions()
+        val current = _settings.value
+        val newRecent = buildList {
+            add(dir)
+            addAll(current.recentDirs.filter { it != dir })
+        }.take(5)
+        updateSettings(current.copy(recentDirs = newRecent))
+    }
+
     private val _permissions = MutableStateFlow<List<PermissionRequest>>(emptyList())
     val permissions: StateFlow<List<PermissionRequest>> = _permissions.asStateFlow()
 
@@ -90,6 +131,7 @@ class AgentEventService @Inject constructor(
      * 启动服务（幂等）。
      * 必须在 Activity onCreate 中调用。
      */
+    @OptIn(FlowPreview::class)
     fun start() {
         if (started) return
         started = true
@@ -207,7 +249,7 @@ class AgentEventService @Inject constructor(
      * 已有交互 → SendMessage（带 sessionId resume）
      * 首次 → CreateTask（读取当前 session 的 workingDir / 调用方传入的 permissionMode）
      */
-    suspend fun sendPrompt(text: String, permissionMode: String = "default") {
+    suspend fun sendPrompt(text: String, permissionMode: String = "default", workingDir: String = "") {
         val sessionId = _activeSession.value ?: run {
             // 无活跃会话：自动创建 Claude 会话
             val s = createSession(AgentType.Claude)
@@ -216,24 +258,40 @@ class AgentEventService @Inject constructor(
         val session = _sessions.value.find { it.id == sessionId } ?: return
         val hasConversation = sessionHasConversation(sessionId)
 
+        // 决定本次发送使用的 working_dir：优先使用调用方传入的，
+        // 否则沿用 session 的（首次发送时已通过 NewSessionSheet 设置）。
+        val effectiveDir = workingDir.takeIf { it.isNotBlank() } ?: session.workingDir
+
+        // 同步更新 session 上的 working_dir（让后续 SendMessage 继续使用）
+        if (effectiveDir.isNotBlank() && effectiveDir != session.workingDir) {
+            val updated = session.copy(workingDir = effectiveDir)
+            store.upsertSession(updated)
+            _sessions.value = store.listSessions()
+        }
+
         // 1) 追加 user 消息
         appendUserMessage(sessionId, text)
 
         // 首次发送即用 prompt 摘要命名会话，避免侧栏全是"新会话"
         updateSessionTitleIfDefault(sessionId, text)
 
-        // 2) 构造 metadata（复用当前会话的 sessionId 以便 resume）
+        // 2) 构造 metadata：始终使用 Android 端生成的 UUID 作为 sessionId，
+        //    不把 SDK session ID 发到 MQTT wire 上（gateway 内部维护映射）。
+        //    这样可以避免 gateway 重启后映射丢失导致的 session 错位。
         val metadata = CommandMetadata(
             taskId = TaskId.new(),
-            sessionId = sessionId,
+            sessionId = sessionId, // always use Android's own UUID
             userId = UserId(router.currentUserId()),
             deviceId = DeviceId(router.currentDeviceId()),
             timestamp = System.currentTimeMillis(),
         )
 
-        // 3) 构造命令
+        // 3) 构造命令 — 每次都带 working_dir，让 SDK 在正确目录下运行
         val command: Command = if (hasConversation) {
-            Command.SendMessage(prompt = text)
+            Command.SendMessage(
+                prompt = text,
+                workingDir = effectiveDir.takeIf { it.isNotBlank() },
+            )
         } else {
             Command.CreateTask(
                 agentType = session.agentType,
@@ -241,8 +299,7 @@ class AgentEventService @Inject constructor(
                 priority = 0,
                 permissionMode = permissionMode
                     .takeIf { it.isNotBlank() && it != "default" },
-                workingDir = session.workingDir
-                    .takeIf { it.isNotBlank() },
+                workingDir = effectiveDir.takeIf { it.isNotBlank() },
             )
         }
 
@@ -330,7 +387,15 @@ class AgentEventService @Inject constructor(
      * 聚合（upsert / 按 taskId 定位流式块），避免串区与状态重复。
      */
     private fun dispatch(envelope: EventEnvelope) {
-        val sessionId = envelope.sessionId ?: return
+        // PermissionRequest 可能来自 Claude Code 子进程的 HTTP hook（workflow 子 agent），
+        // 事件信封中可能没有 gateway session_id（只有 SDK session_id 或无）。
+        // 此时 fallback 到当前活跃会话，否则前端不弹权限窗 → 用户无法回复 → 60s 超时。
+        var sessionId = envelope.sessionId
+        if (sessionId == null && envelope.payload is EventPayload.PermissionRequest) {
+            sessionId = _activeSession.value
+        }
+        sessionId = sessionId ?: return
+
         // 忽略本设备发出的 echo（gateway 端 CommandReceived 事件会 echo 我们的命令）
         when (envelope.payload) {
             is EventPayload.CommandReceived,
@@ -384,6 +449,15 @@ class AgentEventService @Inject constructor(
                 val taskId = envelope.taskId ?: return
                 updateTaskState(taskId, TaskState.Running)
                 upsertTaskStatus(sessionId, taskId, TaskState.Running)
+                // Persist model so the UI can show "已连接到 <model>"
+                _tasks.value = _tasks.value.toMutableMap().also { map ->
+                    val existing = map[taskId]
+                    if (existing != null) {
+                        map[taskId] = existing.copy(
+                            model = payload.model ?: existing.model,
+                        )
+                    }
+                }
             }
             is EventPayload.TaskThinking -> {
                 val taskId = envelope.taskId ?: return
@@ -522,6 +596,16 @@ class AgentEventService @Inject constructor(
                     taskId = taskId ?: existing.taskId,
                 )
             } else {
+                // 新工具调用出现 → 关闭当前 task 的 streaming Output 块，
+                // 让后续文本 delta 新建 Output 块（而不是追加到旧块末尾），
+                // 保证时间线排序：文本 → 工具调用 → 后续文本
+                val streamingIdx = list.indexOfLast {
+                    it is MessageBlock.Output && it.taskId == taskId && it.isStreaming
+                }
+                if (streamingIdx >= 0) {
+                    val active = list[streamingIdx] as MessageBlock.Output
+                    list[streamingIdx] = active.copy(isStreaming = false)
+                }
                 list.add(MessageBlock.ToolCall(
                     toolName = toolName,
                     toolInput = toolInput,
@@ -612,11 +696,16 @@ class AgentEventService @Inject constructor(
     /**
      * 流式文本追加（核心算法，按 taskId 聚合）。
      *
-     * 仅在「该 taskId 下最后一个同类型 streaming 块」上操作，避免不同 task 的
-     * 流式输出相互串区。
+     * 关键修复：以前要求"列表末尾就是该 task 的 streaming 块"才追加，
+     * 但中间插入 TaskStatus / ToolCall 等事件后会断开流，导致每个 delta
+     * 都被建成独立的 Output 块，出现"回复内容重复 N 份"的 bug。
      *
-     * isDelta = true：追加到该 task 的 streaming block（不存在则新建 streaming）
-     * isDelta = false：关闭该 task 上一个 streaming block（若有），新建完整 block
+     * 新策略：
+     * - isDelta=true：找到该 task 的「最近一个 streaming Output 块」追加；
+     *   没有则新建 streaming Output 块并 append 到列表末尾。
+     * - isDelta=false：关闭该 task 上一个 streaming Output 块，新建完整块。
+     *
+     * 注意：只在 delta 流真正中断时才新建块（中间插入 ToolCall 是合理的分段）。
      */
     private fun appendStreamingText(
         sessionId: SessionId,
@@ -626,56 +715,49 @@ class AgentEventService @Inject constructor(
         isDelta: Boolean,
     ) {
         val current = (_messages.value[sessionId] ?: emptyList()).toMutableList()
-        // 只在「列表最后一个块」就是该 task 仍在 streaming 的同类型块时追加，
-        // 这样中间插入 ToolCall / ToolResult / Thinking 等其他块后会断开流式、
-        // 新建独立块，保证输出按真实时序分段，工具调用不会被后续回复"吸"回上方。
-        val lastIdx = current.lastIndex
-        val lastBlock = current.getOrNull(lastIdx)
-        val canAppend = when (kind) {
-            StreamingKind.Thinking ->
-                lastBlock is MessageBlock.Thinking && lastBlock.isStreaming && lastBlock.taskId == taskId
-            StreamingKind.Output ->
-                lastBlock is MessageBlock.Output && lastBlock.isStreaming && lastBlock.taskId == taskId
-        }
         when (kind) {
             StreamingKind.Thinking -> {
-                val last = current.getOrNull(lastIdx) as? MessageBlock.Thinking
-                if (canAppend && last != null) {
-                    if (isDelta) {
-                        current[lastIdx] = last.copy(text = last.text + text)
+                val activeIdx = current.indexOfLast {
+                    it is MessageBlock.Thinking && it.taskId == taskId && it.isStreaming
+                }
+                if (isDelta) {
+                    if (activeIdx >= 0) {
+                        val active = current[activeIdx] as MessageBlock.Thinking
+                        // 去重 overlap：若新 text 包含旧末尾前缀，跳过重叠部分
+                        val deduped = stripOverlap(active.text, text)
+                        current[activeIdx] = active.copy(text = active.text + deduped)
                     } else {
-                        current[lastIdx] = last.copy(isStreaming = false)
-                        current.add(MessageBlock.Thinking(text = text, isStreaming = false, taskId = taskId))
+                        current.add(MessageBlock.Thinking(text = text, isStreaming = true, taskId = taskId))
                     }
                 } else {
-                    // 若上一个块仍是本 task 的 streaming 思考块（但非列表末尾），先关闭它再新建
-                    val staleIdx = current.indexOfLast {
-                        it is MessageBlock.Thinking && it.taskId == taskId && it.isStreaming
+                    // isDelta=false：关闭上一个 streaming 块（若有），再新建完整块
+                    if (activeIdx >= 0) {
+                        val active = current[activeIdx] as MessageBlock.Thinking
+                        current[activeIdx] = active.copy(isStreaming = false)
                     }
-                    if (staleIdx >= 0) {
-                        current[staleIdx] = (current[staleIdx] as MessageBlock.Thinking).copy(isStreaming = false)
-                    }
-                    current.add(MessageBlock.Thinking(text = text, isStreaming = isDelta, taskId = taskId))
+                    current.add(MessageBlock.Thinking(text = text, isStreaming = false, taskId = taskId))
                 }
             }
             StreamingKind.Output -> {
-                val last = current.getOrNull(lastIdx) as? MessageBlock.Output
-                if (canAppend && last != null) {
-                    if (isDelta) {
-                        current[lastIdx] = last.copy(text = last.text + text)
+                val activeIdx = current.indexOfLast {
+                    it is MessageBlock.Output && it.taskId == taskId && it.isStreaming
+                }
+                if (isDelta) {
+                    if (activeIdx >= 0) {
+                        val active = current[activeIdx] as MessageBlock.Output
+                        // 去重 overlap：若新 text 包含旧末尾前缀，跳过重叠部分
+                        val deduped = stripOverlap(active.text, text)
+                        current[activeIdx] = active.copy(text = active.text + deduped)
                     } else {
-                        current[lastIdx] = last.copy(isStreaming = false)
-                        current.add(MessageBlock.Output(text = text, isStreaming = false, taskId = taskId))
+                        current.add(MessageBlock.Output(text = text, isStreaming = true, taskId = taskId))
                     }
                 } else {
-                    // 若上一个块仍是本 task 的 streaming 输出块（但非列表末尾），先关闭它再新建
-                    val staleIdx = current.indexOfLast {
-                        it is MessageBlock.Output && it.taskId == taskId && it.isStreaming
+                    // isDelta=false：关闭上一个 streaming 块（若有），再新建完整块
+                    if (activeIdx >= 0) {
+                        val active = current[activeIdx] as MessageBlock.Output
+                        current[activeIdx] = active.copy(isStreaming = false)
                     }
-                    if (staleIdx >= 0) {
-                        current[staleIdx] = (current[staleIdx] as MessageBlock.Output).copy(isStreaming = false)
-                    }
-                    current.add(MessageBlock.Output(text = text, isStreaming = isDelta, taskId = taskId))
+                    current.add(MessageBlock.Output(text = text, isStreaming = false, taskId = taskId))
                 }
             }
         }
@@ -683,6 +765,29 @@ class AgentEventService @Inject constructor(
     }
 
     private enum class StreamingKind { Thinking, Output }
+
+    /**
+     * 流式去重：当 SDK 在新 turn 重发整段历史文本时，
+     * 跳过新文本开头与当前已累积文本末尾的重叠部分。
+     *
+     * 例：existing="我当前所在的文件夹是：/c/Users/"，incoming="/c/Users/Admin..."
+     *  → 返回 "/Admin..."（避免重复拼接）。
+     *
+     * 用边界字符长度上限（512）防止极端病态输入拖累 UI 线程。
+     */
+    private fun stripOverlap(existing: String, incoming: String): String {
+        if (existing.isEmpty() || incoming.isEmpty()) return incoming
+        // 检查 incoming 的某个前缀是否是 existing 的某个后缀
+        val maxCheck = minOf(512, incoming.length, existing.length)
+        for (overlap in maxCheck downTo 1) {
+            val tail = existing.takeLast(overlap)
+            val head = incoming.take(overlap)
+            if (tail == head) {
+                return incoming.substring(overlap)
+            }
+        }
+        return incoming
+    }
 
     /**
      * 关闭指定 taskId 的所有 streaming 块（将 isStreaming 置为 false）。

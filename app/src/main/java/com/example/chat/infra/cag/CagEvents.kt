@@ -1,6 +1,7 @@
 package com.example.chat.infra.cag
 
 import kotlinx.serialization.Contextual
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -11,7 +12,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 
 /**
  * CAG 协议 Event
@@ -56,6 +56,7 @@ enum class EventKind {
     @SerialName("ChunkedEvent") ChunkedEvent,
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @JsonClassDiscriminator("type")
 @Serializable
 sealed class EventPayload {
@@ -79,6 +80,8 @@ sealed class EventPayload {
     data class TaskStarted(
         @Contextual @SerialName("agent_id") val agentId: AgentId,
         @Contextual @SerialName("process_id") val processId: ProcessId,
+        @SerialName("sdk_session_id") val sdkSessionId: String? = null,
+        val model: String? = null,
     ) : EventPayload()
 
     @Serializable

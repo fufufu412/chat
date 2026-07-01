@@ -8,6 +8,7 @@ import com.example.chat.core.agent.tool.BlockedToolsContext
 import com.example.chat.core.memory.ConversationContext
 import com.example.chat.core.agent.react.ContextSnapshot
 import com.example.chat.core.agent.react.StableContext
+import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -58,7 +59,7 @@ class SubAgentTest {
             parentTraceId = null,
             blockedTools = emptySet(),
             timeoutMs = 5000L,
-            runDelegate = { _, _, _, _, _, _ -> successOutput() }
+            runDelegate = { _, _, _, _, _, _, _ -> successOutput() }
         )
 
         val output = subAgent.run(
@@ -75,6 +76,12 @@ class SubAgentTest {
 
     @Test
     fun `timeout returns timeout output`() = runTest {
+        val timeoutDelegate: suspend (
+            AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?
+        ) -> AgentOutput = { _, _, _, _, _, _, _ ->
+            delay(500L)
+            successOutput()
+        }
         val subAgent = SubAgent(
             depth = 1,
             maxDepth = 2,
@@ -82,10 +89,7 @@ class SubAgentTest {
             parentTraceId = null,
             blockedTools = emptySet(),
             timeoutMs = 50L,
-            runDelegate = { _, _, _, _, _, _ ->
-                delay(500L)
-                successOutput()
-            }
+            runDelegate = timeoutDelegate
         )
 
         val output = subAgent.run(
@@ -109,7 +113,7 @@ class SubAgentTest {
             parentTraceId = null,
             blockedTools = emptySet(),
             timeoutMs = 5000L,
-            runDelegate = { _, _, _, _, _, _ -> successOutput() }
+            runDelegate = { _, _, _, _, _, _, _ -> successOutput() }
         )
 
         val output = subAgent.run(
@@ -128,6 +132,12 @@ class SubAgentTest {
     fun `blockedTools are propagated via coroutine context`() = runTest {
         val blockedTools = setOf("delegate_tasks")
         var capturedBlockedTools: Set<String>? = null
+        val delegate: suspend (
+            AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?
+        ) -> AgentOutput = { _, _, _, _, _, _, _ ->
+            capturedBlockedTools = currentCoroutineContext()[BlockedToolsContext]?.blockedTools
+            successOutput()
+        }
         val subAgent = SubAgent(
             depth = 1,
             maxDepth = 2,
@@ -135,10 +145,7 @@ class SubAgentTest {
             parentTraceId = null,
             blockedTools = blockedTools,
             timeoutMs = 5000L,
-            runDelegate = { _, _, _, _, _, _ ->
-                capturedBlockedTools = currentCoroutineContext()[BlockedToolsContext]?.blockedTools
-                successOutput()
-            }
+            runDelegate = delegate
         )
 
         subAgent.run(
@@ -155,6 +162,12 @@ class SubAgentTest {
     @Test
     fun `orchestrator role does not block tools`() = runTest {
         var capturedBlockedTools: Set<String>? = null
+        val delegate: suspend (
+            AgentInput, AgentConfig, String?, SkillScope, ContextSnapshot, Int, ResponseGenerator.ToolExecutionCallback?
+        ) -> AgentOutput = { _, _, _, _, _, _, _ ->
+            capturedBlockedTools = currentCoroutineContext()[BlockedToolsContext]?.blockedTools
+            successOutput()
+        }
         val subAgent = SubAgent(
             depth = 1,
             maxDepth = 3,
@@ -162,10 +175,7 @@ class SubAgentTest {
             parentTraceId = null,
             blockedTools = emptySet(),
             timeoutMs = 5000L,
-            runDelegate = { _, _, _, _, _, _ ->
-                capturedBlockedTools = currentCoroutineContext()[BlockedToolsContext]?.blockedTools
-                successOutput()
-            }
+            runDelegate = delegate
         )
 
         subAgent.run(

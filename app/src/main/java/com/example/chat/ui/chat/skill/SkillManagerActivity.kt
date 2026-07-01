@@ -175,10 +175,10 @@ class SkillManagerActivity : AppCompatActivity() {
 
     private fun collectSkillSnapshot(id: String): SkillSnapshot? {
         if (id.isBlank()) return null
-        val skillDir = File(File(filesDir, "skills"), id)
+        val skillDir = com.example.chat.core.agent.skill.SkillsPath.skillDir(this, id)
         if (!skillDir.isDirectory) return null
 
-        val skillMdFile = File(skillDir, "SKILL.md")
+        val skillMdFile = File(skillDir, com.example.chat.core.agent.skill.SkillsPath.SKILL_MD)
         var name = id
         var description = ""
         var domain = ""
@@ -204,7 +204,7 @@ class SkillManagerActivity : AppCompatActivity() {
         // 1) SKILL.md 主文件置顶
         if (skillMdFile.exists()) {
             files += SkillFileAdapter.Item(
-                fileName = "SKILL.md",
+                fileName = com.example.chat.core.agent.skill.SkillsPath.SKILL_MD,
                 fileType = "md",
                 fileSize = skillMdFile.length(),
                 filePath = skillMdFile.absolutePath,
@@ -212,7 +212,7 @@ class SkillManagerActivity : AppCompatActivity() {
         }
 
         // 2) scripts/ 子目录
-        val scriptsDir = File(skillDir, "scripts")
+        val scriptsDir = File(skillDir, com.example.chat.core.agent.skill.SkillsPath.SCRIPTS)
         if (scriptsDir.isDirectory) {
             scriptsDir.listFiles { f -> f.isFile }
                 ?.sortedBy { it.name }

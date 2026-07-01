@@ -16,7 +16,7 @@ import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.components.MCPAppFullscreenDialog
-import com.example.chat.ui.components.MCPAppFloatingManager
+import com.example.chat.ui.components.SplitViewEngine
 import java.io.File
 
 /**
@@ -41,6 +41,9 @@ class MCPAppMessageViewHolder(
 
         // 全局关闭状态跟踪：记录已关闭的 messageId
         private val closedMessageIds = mutableSetOf<String>()
+
+        // 折叠状态跟踪：messageId → 是否折叠
+        private val collapsedStates = mutableMapOf<String, Boolean>()
 
         // 持久化层（首次访问时懒加载）
         @Volatile
@@ -97,6 +100,7 @@ class MCPAppMessageViewHolder(
     private var currentServerId: String? = null
     private var currentUiUri: String? = null
     private var currentMessageId: String? = null
+    private var currentMessage: ChatUiMessage? = null  // 缓存当前 message 给 buildInstanceContext 用
     private var currentRenderer: MCPAppsRenderer? = null
     private var currentWebViewId: String? = null  // 用于骨架屏淡出后通知 Renderer 补发 tool 通知
     private var isBound = false  // 防止回收后脏回调修改视图状态
@@ -157,28 +161,37 @@ class MCPAppMessageViewHolder(
                     )
                 }
             }
-            // 同步设置悬浮按钮：必须从容器中取真实 WebView 引用，避免 webView 字段与容器不一致
+            // 同步设置分屏按钮：必须从容器中取真实 WebView 引用，避免 webView 字段与容器不一致
             if (!uiUri.isNullOrBlank() && !serverId.isNullOrBlank() && mcpAppsRenderer != null) {
                 val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
                 binding.btnFloat.setOnClickListener {
                     // 优先从容器中取，避免字段失效
                     val wv = (binding.webViewContainer.getChildAt(0) as? WebView) ?: webView
                         ?: return@setOnClickListener
-                    MCPAppFloatingManager.getInstance().makeFloating(
+                    val success = SplitViewEngine.getInstance().addSplitPane(
                         messageId = message.id,
                         webView = wv,
                         appName = appName,
                         viewHolder = this
                     )
-                    webView = null
-                    binding.webViewContainer.visibility = View.GONE
-                    binding.skeletonContainer.visibility = View.GONE
-                    binding.floatingOverlay.visibility = View.VISIBLE
-                    binding.floatingOverlay.alpha = 0f
-                    binding.floatingOverlay.animate()
-                        .alpha(1f)
-                        .setDuration(200)
-                        .start()
+                    if (success) {
+                        webView = null
+                        binding.webViewContainer.visibility = View.GONE
+                        binding.skeletonContainer.visibility = View.GONE
+                        binding.splitOverlay.visibility = View.VISIBLE
+                        binding.splitOverlay.alpha = 0f
+                        binding.splitOverlay.animate()
+                            .alpha(1f)
+                            .setDuration(200)
+                            .start()
+                        // 分屏后自动折叠卡片
+                        collapsedStates["collapsed_${message.id}"] = true
+                        binding.contentContainer.visibility = View.GONE
+                        updateCollapseButtonVisual(binding.btnCollapse, true)
+                    } else {
+                        // 已达上限，提示用户
+                        android.widget.Toast.makeText(binding.root.context, "分屏最多支持4个窗口", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             return
@@ -254,20 +267,20 @@ class MCPAppMessageViewHolder(
         // 隐藏已关闭蒙版（如果之前显示过）
         binding.closedOverlay.visibility = View.GONE
 
-        // 检查是否处于悬浮状态
-        if (MCPAppFloatingManager.getInstance().isFloating(message.id)) {
-            // WebView 在悬浮窗中，显示悬浮化蒙版
+        // 检查是否处于分屏状态
+        if (SplitViewEngine.getInstance().isSplitView(message.id)) {
+            // WebView 在分屏中，显示分屏化蒙版
             binding.skeletonContainer.visibility = View.GONE
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
-            binding.floatingOverlay.visibility = View.VISIBLE
-            binding.floatingOverlay.alpha = 1f
+            binding.splitOverlay.visibility = View.VISIBLE
+            binding.splitOverlay.alpha = 1f
             // 更新 ViewHolder 引用（用于还原回调）
-            MCPAppFloatingManager.getInstance().updateViewHolder(message.id, this)
+            SplitViewEngine.getInstance().updateViewHolder(message.id, this)
             // 设置按钮事件
-            binding.btnRestoreFromFloat.setOnClickListener {
-                MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+            binding.btnRestoreFromSplit.setOnClickListener {
+                SplitViewEngine.getInstance().restoreFromSplit(message.id)
             }
             binding.btnFullscreen.setOnClickListener {
                 val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
@@ -286,8 +299,8 @@ class MCPAppMessageViewHolder(
             return
         }
 
-        // 隐藏悬浮化蒙版（如果之前显示过）
-        binding.floatingOverlay.visibility = View.GONE
+        // 隐藏分屏化蒙版（如果之前显示过）
+        binding.splitOverlay.visibility = View.GONE
 
         // 全屏按钮 - 在所有情况下都设置（包括 TTL 过期）
         binding.btnFullscreen.setOnClickListener {
@@ -310,9 +323,9 @@ class MCPAppMessageViewHolder(
         // 点击后停止 WebView 加载、销毁 WebView、显示已关闭蒙版
         binding.btnClose.setOnClickListener {
             android.util.Log.d("MCPAppMessageViewHolder", "Close button clicked for message: ${message.id}")
-            // 如果当前处于悬浮状态，先还原再关闭
-            if (MCPAppFloatingManager.getInstance().isFloating(message.id)) {
-                MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+            // 如果当前处于分屏状态，先还原再关闭
+            if (SplitViewEngine.getInstance().isSplitView(message.id)) {
+                SplitViewEngine.getInstance().restoreFromSplit(message.id)
             }
             // 标记为已关闭
             setMessageClosed(message.id, true)
@@ -333,38 +346,65 @@ class MCPAppMessageViewHolder(
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
-            binding.floatingOverlay.visibility = View.GONE
+            binding.splitOverlay.visibility = View.GONE
         }
 
-        // 悬浮窗按钮
+        // 分屏按钮
         binding.btnFloat.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Float button clicked for message: ${message.id}")
+            android.util.Log.d("MCPAppMessageViewHolder", "Split button clicked for message: ${message.id}")
             // 优先从容器中取真实 WebView，避免 webView 字段失效
             val wv = (binding.webViewContainer.getChildAt(0) as? WebView) ?: webView
                 ?: return@setOnClickListener
-            // 将 WebView 悬浮化
-            MCPAppFloatingManager.getInstance().makeFloating(
+            // 将 WebView 分屏化
+            val success = SplitViewEngine.getInstance().addSplitPane(
                 messageId = message.id,
                 webView = wv,
                 appName = appName,
                 viewHolder = this
             )
-            webView = null
-            // 隐藏 WebView 容器，显示悬浮化蒙版
-            binding.webViewContainer.visibility = View.GONE
-            binding.skeletonContainer.visibility = View.GONE
-            binding.floatingOverlay.visibility = View.VISIBLE
-            binding.floatingOverlay.alpha = 0f
-            binding.floatingOverlay.animate()
-                .alpha(1f)
-                .setDuration(200)
-                .start()
+            if (success) {
+                webView = null
+                // 隐藏 WebView 容器，显示分屏化蒙版
+                binding.webViewContainer.visibility = View.GONE
+                binding.skeletonContainer.visibility = View.GONE
+                binding.splitOverlay.visibility = View.VISIBLE
+                binding.splitOverlay.alpha = 0f
+                binding.splitOverlay.animate()
+                    .alpha(1f)
+                    .setDuration(200)
+                    .start()
+                // 分屏后自动折叠卡片（只保留头部栏，减少干扰）
+                val splitCollapseKey = "collapsed_${message.id}"
+                collapsedStates[splitCollapseKey] = true
+                binding.contentContainer.visibility = View.GONE
+                updateCollapseButtonVisual(binding.btnCollapse, true)
+            } else {
+                // 已达上限，提示用户
+                android.widget.Toast.makeText(binding.root.context, "分屏最多支持4个窗口", android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
 
-        // 悬浮化蒙版还原按钮
-        binding.btnRestoreFromFloat.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Restore from float button clicked for message: ${message.id}")
-            MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+        // 分屏化蒙版还原按钮
+        binding.btnRestoreFromSplit.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Restore from split button clicked for message: ${message.id}")
+            SplitViewEngine.getInstance().restoreFromSplit(message.id)
+        }
+
+        // 折叠/展开按钮
+        val collapseKey = "collapsed_${message.id}"
+        val isCurrentlyCollapsed = collapsedStates.getOrDefault(collapseKey, false)
+        updateCollapseButtonVisual(binding.btnCollapse, isCurrentlyCollapsed)
+        if (isCurrentlyCollapsed) {
+            binding.contentContainer.visibility = View.GONE
+        } else {
+            binding.contentContainer.visibility = View.VISIBLE
+        }
+        binding.btnCollapse.setOnClickListener {
+            val collapsed = collapsedStates.getOrDefault(collapseKey, false)
+            val newState = !collapsed
+            collapsedStates[collapseKey] = newState
+            binding.contentContainer.visibility = if (newState) View.GONE else View.VISIBLE
+            updateCollapseButtonVisual(binding.btnCollapse, newState)
         }
 
         // 检查 TTL 是否过期（类似 Redis TTL 机制）
@@ -564,8 +604,7 @@ class MCPAppMessageViewHolder(
             onPageFinished = {
                 cancelSkeletonTimeout()
                 crossfadeToWebView()
-            },
-            instanceId = instanceId
+            }
         )
         webView = info.webView
         currentWebViewId = info.id
@@ -608,7 +647,6 @@ class MCPAppMessageViewHolder(
                 cancelSkeletonTimeout()
                 crossfadeToWebView()
             },
-            instanceId = instanceId
         )
         webView = info.webView
         currentWebViewId = info.id
@@ -886,8 +924,8 @@ class MCPAppMessageViewHolder(
         binding.btnClose.setImageResource(R.drawable.ic_close)
         binding.btnClose.setOnClickListener {
             android.util.Log.d("MCPAppMessageViewHolder", "Close button clicked for message: $messageId")
-            if (MCPAppFloatingManager.getInstance().isFloating(messageId)) {
-                MCPAppFloatingManager.getInstance().restoreFromFloat(messageId)
+            if (SplitViewEngine.getInstance().isSplitView(messageId)) {
+                SplitViewEngine.getInstance().restoreFromSplit(messageId)
             }
             setMessageClosed(messageId, true)
             webView?.stopLoading()
@@ -899,7 +937,7 @@ class MCPAppMessageViewHolder(
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
-            binding.floatingOverlay.visibility = View.GONE
+            binding.splitOverlay.visibility = View.GONE
         }
     }
 
@@ -931,6 +969,19 @@ class MCPAppMessageViewHolder(
         binding.textError.text = message
     }
 
+    /** 更新折叠按钮图标 */
+    private fun updateCollapseButtonVisual(btn: android.widget.ImageButton, collapsed: Boolean) {
+        if (collapsed) {
+            btn.setImageResource(R.drawable.ic_expand_more)
+            btn.rotation = 0f  // 朝下：点击展开
+            btn.contentDescription = "展开"
+        } else {
+            btn.setImageResource(R.drawable.ic_expand_more)
+            btn.rotation = 180f  // 朝上：点击收起
+            btn.contentDescription = "收起"
+        }
+    }
+
     fun unbind() {
         isBound = false  // 标记已解绑，阻止脏回调修改视图
         stopSkeletonAnimation()
@@ -959,21 +1010,29 @@ class MCPAppMessageViewHolder(
         currentServerId = null
         currentUiUri = null
         currentMessageId = null
+        currentMessage = null
         currentRenderer = null
     }
 
     /**
      * WebView 从悬浮窗还原回调
-     * 由 MCPAppFloatingManager 调用
+     * 由 SplitViewEngine 调用
      */
     fun onWebViewRestored(restoredWebView: WebView) {
         webView = restoredWebView
+        // 分屏还原时自动展开卡片（分屏进入时卡片被自动折叠了）
+        val restoreCollapseKey = "collapsed_${currentMessageId}"
+        if (collapsedStates.getOrDefault(restoreCollapseKey, false)) {
+            collapsedStates[restoreCollapseKey] = false
+            binding.contentContainer.visibility = View.VISIBLE
+            updateCollapseButtonVisual(binding.btnCollapse, false)
+        }
         // 暂停 Renderer 的高度调整，防止稳定检测期间 layoutParams 变化导致 Y 坐标抖动
         // 稳定检测完成后会 resumeHeightAdjust 恢复
         currentRenderer?.pauseHeightAdjust(restoredWebView)
-        // 立即隐藏悬浮化蒙版（骨架屏会接管过度）
-        binding.floatingOverlay.animate().cancel()
-        binding.floatingOverlay.visibility = View.GONE
+        // 立即隐藏分屏化蒙版（骨架屏会接管过度）
+        binding.splitOverlay.animate().cancel()
+        binding.splitOverlay.visibility = View.GONE
         // 显示骨架屏过渡动画（盖住 WebView）
         binding.skeletonContainer.visibility = View.VISIBLE
         binding.skeletonContainer.alpha = 1f

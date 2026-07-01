@@ -460,7 +460,12 @@ class MessageActionHandler(
             parsedContent = try {
                 val uri = android.net.Uri.fromFile(file)
                 when (fileType.lowercase()) {
-                    "pdf", "docx", "xlsx", "pptx" -> {
+                    "pdf" -> {
+                        val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
+                        parsed.content
+                    }
+                    "docx", "doc", "xlsx", "xls", "pptx", "ppt" -> {
+                        renderFileType = "md"
                         val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
                         parsed.content
                     }
@@ -506,6 +511,10 @@ class MessageActionHandler(
             "html", "htm" -> "text/html"
             "csv" -> "text/csv"
             "md", "markdown" -> "text/markdown"
+            "pdf" -> "application/pdf"
+            "doc", "docx" -> "application/msword"
+            "xls", "xlsx" -> "application/vnd.ms-excel"
+            "ppt", "pptx" -> "application/vnd.ms-powerpoint"
             else -> "text/plain"
         }
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {

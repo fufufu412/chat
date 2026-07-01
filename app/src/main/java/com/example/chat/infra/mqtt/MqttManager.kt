@@ -54,6 +54,23 @@ class MqttManager @Inject constructor(
     private val _connectionState = MutableStateFlow(MqttConnectionState.DISCONNECTED)
     val connectionState: StateFlow<MqttConnectionState> = _connectionState.asStateFlow()
 
+    // 当前生效的 MQTT 连接信息（供 UI 显示），连接建立后写入，断开后保留用于排错
+    data class MqttConnectionInfo(
+        val serverAddr: String,
+        val port: Int,
+        val websocketPort: Int,
+        val useWebsocket: Boolean,
+        val serverUri: String,
+        val clientId: String,
+        val username: String,
+        val password: String,
+        val autoConnect: Boolean,
+        val defaultTopics: List<String>,
+    )
+
+    private val _connectionInfo = MutableStateFlow<MqttConnectionInfo?>(null)
+    val connectionInfo: StateFlow<MqttConnectionInfo?> = _connectionInfo.asStateFlow()
+
     private val _incomingMessages = MutableSharedFlow<MqttReceivedMessage>(extraBufferCapacity = 64)
     val incomingMessages: SharedFlow<MqttReceivedMessage> = _incomingMessages.asSharedFlow()
 
@@ -107,6 +124,20 @@ class MqttManager @Inject constructor(
             val clientId = emqxConfig.clientId.ifBlank {
                 "chat-app-${UUID.randomUUID().toString().take(8)}"
             }
+
+            // 暴露当前连接信息供 UI 展示
+            _connectionInfo.value = MqttConnectionInfo(
+                serverAddr = emqxConfig.serverAddr,
+                port = emqxConfig.port,
+                websocketPort = emqxConfig.websocketPort,
+                useWebsocket = emqxConfig.useWebsocket,
+                serverUri = serverUri,
+                clientId = clientId,
+                username = emqxConfig.username,
+                password = emqxConfig.password,
+                autoConnect = emqxConfig.autoConnect,
+                defaultTopics = emqxConfig.defaultTopics,
+            )
 
             Log.i(TAG, "连接 EMQX: $serverUri, clientId=$clientId")
 

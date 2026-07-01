@@ -45,11 +45,9 @@ class AgentSkillLoader @Inject constructor(
 ) {
     companion object {
         private const val TAG = "AgentSkillLoader"
-        private const val SKILLS_DIR = "skills"
-        private const val SKILL_FILE = "SKILL.md"
 
         /** P1 协议化重构:共享 lib 目录下的资产名列表 */
-        private val SHARED_LIB_ASSETS = listOf("output.py")
+        private val SHARED_LIB_ASSETS = listOf(SkillsPath.OUTPUT_PY)
 
         /** 同步标记,避免每个 skill 触发 extractScripts 时重复同步 lib */
         @Volatile private var sharedLibSynced = false
@@ -197,11 +195,11 @@ class AgentSkillLoader @Inject constructor(
      */
     fun loadAllSkillEntries(): List<SkillEntry> {
         val staticEntries = try {
-            val dirs = context.assets.list(SKILLS_DIR) ?: emptyArray()
+            val dirs = context.assets.list(SkillsPath.RELATIVE_ROOT) ?: emptyArray()
             dirs.filter { dir ->
                 // 只保留包含 SKILL.md 的子目录
-                context.assets.list("$SKILLS_DIR/$dir")
-                    ?.contains(SKILL_FILE) == true
+                context.assets.list(SkillsPath.assetSkillDir(dir))
+                    ?.contains(SkillsPath.SKILL_MD) == true
             }.mapNotNull { dirName ->
                 loadSkillEntry(dirName)
             }
@@ -229,7 +227,7 @@ class AgentSkillLoader @Inject constructor(
     private fun loadRawContent(agentId: String): String? {
         contentCache[agentId]?.let { return it }
         return try {
-            val filePath = "$SKILLS_DIR/$agentId/$SKILL_FILE"
+            val filePath = SkillsPath.assetSkillPath(agentId, SkillsPath.SKILL_MD)
             val content = context.assets.open(filePath).bufferedReader().use { it.readText() }
             contentCache[agentId] = content
             Log.d(TAG, "Loaded skill: $agentId (${content.length} chars)")
@@ -247,12 +245,12 @@ class AgentSkillLoader @Inject constructor(
      */
     private fun extractScripts(skillId: String, scriptFiles: List<String>) {
         try {
-            val targetDir = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId/scripts")
+            val targetDir = SkillsPath.scriptsDir(context, skillId)
             if (!targetDir.exists()) targetDir.mkdirs()
 
             for (fileName in scriptFiles) {
                 val targetFile = java.io.File(targetDir, fileName)
-                val assetPath = "$SKILLS_DIR/$skillId/scripts/$fileName"
+                val assetPath = SkillsPath.assetSkillPath(skillId, "${SkillsPath.SCRIPTS}/$fileName")
                 try {
                     context.assets.open(assetPath).use { input ->
                         targetFile.outputStream().use { output ->
@@ -285,10 +283,10 @@ class AgentSkillLoader @Inject constructor(
         synchronized(this) {
             if (sharedLibSynced) return
             try {
-                val targetDir = java.io.File(context.filesDir, "$SKILLS_DIR/lib")
+                val targetDir = SkillsPath.libDir(context)
                 if (!targetDir.exists()) targetDir.mkdirs()
                 for (fileName in SHARED_LIB_ASSETS) {
-                    val assetPath = "$SKILLS_DIR/lib/$fileName"
+                    val assetPath = SkillsPath.assetLibPath(fileName)
                     val targetFile = java.io.File(targetDir, fileName)
                     try {
                         context.assets.open(assetPath).use { input ->
@@ -331,7 +329,7 @@ class AgentSkillLoader @Inject constructor(
         contentCache[cacheKey]?.let { return it }
         // 1) assets 优先（静态 skill）
         try {
-            val filePath = "$SKILLS_DIR/$skillId/$relativePath"
+            val filePath = SkillsPath.assetSkillPath(skillId, relativePath)
             val content = context.assets.open(filePath).bufferedReader().use { it.readText() }
             contentCache[cacheKey] = content
             Log.d(TAG, "Loaded resource(assets): $skillId/$relativePath (${content.length} chars)")
@@ -341,10 +339,10 @@ class AgentSkillLoader @Inject constructor(
         }
         // 2) filesDir 兜底（动态 skill）
         return try {
-            val f = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId/$relativePath")
+            val f = java.io.File(SkillsPath.skillDir(context, skillId), relativePath)
             if (!f.exists() || !f.isFile) return null
             // 防路径越界（避免传入 ../ 跳出 skill 根）
-            val skillRoot = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId")
+            val skillRoot = SkillsPath.skillDir(context, skillId)
             if (!f.canonicalPath.startsWith(skillRoot.canonicalPath)) return null
             val content = f.readText()
             contentCache[cacheKey] = content
@@ -369,14 +367,14 @@ class AgentSkillLoader @Inject constructor(
         if (skillId in disabledIds) return emptyList()
         // 1) assets
         val fromAssets = try {
-            context.assets.list("$SKILLS_DIR/$skillId/$subDir")?.toList() ?: emptyList()
+            context.assets.list(SkillsPath.assetSkillPath(skillId, subDir))?.toList() ?: emptyList()
         } catch (_: Exception) {
             emptyList()
         }
         if (fromAssets.isNotEmpty()) return fromAssets
         // 2) filesDir 兜底
         return try {
-            val dir = java.io.File(context.filesDir, "$SKILLS_DIR/$skillId/$subDir")
+            val dir = java.io.File(SkillsPath.skillDir(context, skillId), subDir)
             if (!dir.exists() || !dir.isDirectory) emptyList()
             else dir.listFiles { f -> f.isFile }?.map { it.name } ?: emptyList()
         } catch (_: Exception) {

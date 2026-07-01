@@ -19,9 +19,10 @@ import com.example.chat.R
 /**
  * MCP App 悬浮窗 View
  *
- * 设计：无边框，右上角恢复按钮，左上角拖拽手柄，右下角调整大小手柄
- * 支持双指缩放（WebView 内容级缩放，与全屏模式一致）
+ * @deprecated 已被 SplitPane 替代，分屏模式取代悬浮窗模式
+ * 保留此类以兼容可能的非 MCP App 调用方
  */
+@Deprecated("Use SplitPane instead", ReplaceWith("SplitPane"))
 class MCPAppFloatingView(
     context: Context,
     private val appName: String,

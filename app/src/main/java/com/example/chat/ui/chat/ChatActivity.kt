@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.ui.components.MCPAppFloatingManager
+import com.example.chat.ui.components.SplitViewEngine
 import com.example.chat.ui.chat.widget.TerminalFloatingManager
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
@@ -357,8 +357,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         // 启动骨架框加载动画
         startSkeletonAnimation()
 
-        // 初始化悬浮窗管理器
-        MCPAppFloatingManager.getInstance().attachToRoot(this)
+        // 初始化分屏引擎
+        SplitViewEngine.getInstance().attachToRoot(this)
         TerminalFloatingManager.getInstance().attachToRoot(this)
 
         // 设置 MCP Apps WebView 文件选择回调
@@ -770,8 +770,8 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         floatingLiveIslandManager.setEmbeddedMode(false)
         // 悬浮窗（灵动岛）是全局单例，不应在 Activity 销毁时关闭
         // 它需要在后台继续显示工具执行状态
-        // 还原所有悬浮窗
-        MCPAppFloatingManager.getInstance().onActivityDestroy()
+        // 还原所有分屏
+        SplitViewEngine.getInstance().onActivityDestroy()
         TerminalFloatingManager.getInstance().onActivityDestroy()
         // 清理所有 WebView 资源
         viewModel.mcpAppsRenderer.cleanup()
@@ -1144,10 +1144,15 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             return
         }
         // 仅把解析成功的文件注入到提示词，解析中 / 解析失败的文件一律排除
+        // 路径优先使用 localFilePath（共享存储真实路径），
+        // 兜底用 uri.path（兼容旧版 content URI 路径）
         val attachedFiles = if (hasFiles) {
             filePreviewManager.files
                 .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
-                .map { AttachedFile(it.uri.path!!, it.fileName, it.fileType, it.fileSize) }
+                .map {
+                    val realPath = it.localFilePath ?: it.uri.path
+                    AttachedFile(realPath ?: "", it.fileName, it.fileType, it.fileSize)
+                }
         } else emptyList()
         val stillHasFileIntent = hasFiles && attachedFiles.isNotEmpty()
 

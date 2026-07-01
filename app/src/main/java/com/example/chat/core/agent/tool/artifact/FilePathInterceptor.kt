@@ -1,23 +1,30 @@
 package com.example.chat.core.agent.tool.artifact
 
+import android.content.Context
 import android.util.Log
+import com.example.chat.core.agent.skill.SkillsPath
 import com.example.chat.core.agent.tool.ToolExecuteResult
 import com.example.chat.infra.cli.tools.CreateFileResult
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * 文件路径拦截器：把 createFile / createSkill / updateSkill 的产物转为 [ToolArtifact.FileArtifact]。
  *
+ * 路径管理策略（类 Windows %APPDATA% 模式）：
+ * createSkill / updateSkill 的 extra 只传递标识符（skillId + scriptNames），
+ * 不传递绝对路径。FilePathInterceptor 通过 [SkillsPath] 统一解析真实文件路径，
+ * 杜绝各方各自硬编码导致的路径不一致问题。
+ *
  * 触发条件（任一）：
  * - toolName == "createFile" 且 extra[KEY_FILE_PATH] 是 String
- * - toolName in {createSkill, updateSkill} 且 extra 含 scripts 列表（每个脚本一个 FileArtifact）
- * - toolName in {createSkill, updateSkill} 且 extra 含 skillMd 主文件路径
- *
- * 与旧 AgentChatCoordinator 内的 if-else 等价，但不再耦合在协调器中。
+ * - toolName in {createSkill, updateSkill} 且 extra 含 scriptNames 列表
+ * - toolName in {createSkill, updateSkill} 且 extra 含 skillId
  */
 @Singleton
 class FilePathInterceptor @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val bus: ToolArtifactBus
 ) : ToolInterceptor {
 
@@ -54,46 +61,46 @@ class FilePathInterceptor @Inject constructor(
         return 1
     }
 
+    /**
+     * 通过 SkillsPath 统一解析路径，而不依赖 extra 中的绝对路径。
+     * extra 只传标识符（skillId + scriptNames），与 SkillGeneratorTool 的产出对齐。
+     */
     private suspend fun publishSkillFiles(args: Map<String, Any?>, result: ToolExecuteResult): Int {
-        val skillId = args["id"] as? String
-        val scripts = (result.extra["scripts"] as? List<*>)?.filterIsInstance<Map<*, *>>() ?: emptyList()
+        val skillId = result.extra["skillId"] as? String
+            ?: (args["id"] as? String) ?: return 0
+        val scriptNames = (result.extra["scriptNames"] as? List<*>)
+            ?.filterIsInstance<String>() ?: emptyList()
         var count = 0
 
-        // SKILL.md 主文件：路径在 result.text / extra["skillMdPath"] / 约定路径
-        val skillMdPath = (result.extra["skillMdPath"] as? String)
-            ?: skillId?.let { "/data/data/com.example.chat/files/skills/$it/SKILL.md" }
-        if (skillMdPath != null) {
-            val mdFile = java.io.File(skillMdPath)
-            if (mdFile.exists()) {
-                bus.publish(
-                    ToolArtifact.FileArtifact(
-                        toolName = "createSkill",
-                        filePath = mdFile.absolutePath,
-                        fileName = "SKILL.md",
-                        fileType = "md",
-                        fileSize = mdFile.length(),
-                        skillId = skillId
-                    )
+        // SKILL.md — 通过 SkillsPath 统一解析
+        val mdFile = SkillsPath.skillMdFile(context, skillId)
+        if (mdFile.exists()) {
+            val mdSize = (result.extra["skillMdSize"] as? Long) ?: mdFile.length()
+            bus.publish(
+                ToolArtifact.FileArtifact(
+                    toolName = "createSkill",
+                    filePath = mdFile.absolutePath,
+                    fileName = SkillsPath.SKILL_MD,
+                    fileType = "md",
+                    fileSize = mdSize,
+                    skillId = skillId
                 )
-                count++
-            } else {
-                Log.w(name, "SKILL.md 不存在: $skillMdPath")
-            }
+            )
+            count++
+        } else {
+            Log.w(name, "SKILL.md 不存在: ${mdFile.absolutePath}")
         }
 
-        // 每个脚本一个 FileArtifact
-        for (script in scripts) {
-            val filename = (script["filename"] as? String) ?: continue
-            val scriptPath = skillId?.let { "/data/data/com.example.chat/files/skills/$it/scripts/$filename" }
-                ?: filename
-            val scriptFile = java.io.File(scriptPath)
+        // 每个脚本 — 通过 SkillsPath 统一解析
+        for (scriptName in scriptNames) {
+            val scriptFile = SkillsPath.scriptFile(context, skillId, scriptName)
             if (!scriptFile.exists()) continue
             bus.publish(
                 ToolArtifact.FileArtifact(
                     toolName = "createSkill",
                     filePath = scriptFile.absolutePath,
-                    fileName = filename,
-                    fileType = filename.substringAfterLast('.', "").lowercase().ifEmpty { "txt" },
+                    fileName = scriptName,
+                    fileType = scriptName.substringAfterLast('.', "").lowercase().ifEmpty { "txt" },
                     fileSize = scriptFile.length(),
                     skillId = skillId
                 )

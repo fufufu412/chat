@@ -26,6 +26,7 @@ import com.example.chat.ui.components.ModernDialogHelper
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.event.ContextUsageBus
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
+import coil.load
 import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.settings.token.TokenProviderListActivity
 import androidx.lifecycle.lifecycleScope
@@ -87,6 +88,31 @@ class SettingsActivity : AppCompatActivity() {
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         uri?.let { settingsHelper.handleAvatarSelected(it) }
+    }
+
+    // GIF 文件选择器（自定义加载动画）。
+    // 使用 GetContent + "image/gif" MIME 过滤——系统内容选择器比 OpenDocument
+    // 的文件浏览器更严格地遵守 MIME 类型过滤，在国产 ROM 上也能正确只显示 GIF 文件。
+    private val gifPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val inputStream = contentResolver.openInputStream(uri) ?: return@registerForActivityResult
+            val gifFile = java.io.File(filesDir, "custom_loading.gif")
+            java.io.FileOutputStream(gifFile).use { output ->
+                inputStream.copyTo(output)
+            }
+            inputStream.close()
+
+            preferencesStorage.loadingAnimationCustomPath = gifFile.absolutePath
+            updateLoadingAnimationStatus()
+
+            // 弹出预览确认
+            showGifPreviewDialog(gifFile)
+        } catch (e: Exception) {
+            ToastTop.show(this, "GIF 文件导入失败: ${e.message}")
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -159,12 +185,16 @@ class SettingsActivity : AppCompatActivity() {
             textKnowledgeGraphStatus.text = if (preferencesStorage.knowledgeGraphEnabled) "已开启" else "已关闭"
             textDeviceControlStatus.text = if (preferencesStorage.localToolEnabled) "已开启" else "已关闭"
             textLocalToolCount.text = "${com.example.chat.generated.GeneratedToolRegistry.displayInfo.size}个"
+            textClaudeCodeWorkingDir.text = preferencesStorage.claudeCodeWorkingDir?.let {
+                if (it.length > 40) it.take(37) + "..." else it
+            } ?: "未配置"
             textSkillCount.text = "${agentSkillLoader.loadAllSkillEntries().size}个"
             updateUITreeBlacklistCount()
             textWakeWordStatus.text = if (secureStorage.wakeWordEnabled) "已开启" else "已关闭"
             textAIDailyItineraryStatus.text = if (preferencesStorage.aiDailyItineraryEnabled) "已开启" else "已关闭"
             textFloatingAutoWakeStatus.text = if (preferencesStorage.floatingAutoWakeEnabled) "已开启" else "已关闭"
             textTermuxAutoRecoveryStatus.text = if (preferencesStorage.termuxAutoRecoveryEnabled) "已开启" else "已关闭"
+            updateLoadingAnimationStatus()
             updateMqttStatus()
         }
     }
@@ -218,6 +248,10 @@ class SettingsActivity : AppCompatActivity() {
 
             btnConfigImageGen.setOnClickListener {
                 modelConfigHelper.showImageGenConfigDialog()
+            }
+
+            btnLoadingAnimation.setOnClickListener {
+                showLoadingAnimationDialog()
             }
 
             btnConfigVisionLLM.setOnClickListener {
@@ -365,6 +399,10 @@ class SettingsActivity : AppCompatActivity() {
                 showLocalToolsDialog()
             }
 
+            btnConfigClaudeCodeWorkingDir.setOnClickListener {
+                showClaudeCodeWorkingDirDialog()
+            }
+
             btnViewSkills.setOnClickListener {
                 startActivity(Intent(this@SettingsActivity, SkillsActivity::class.java))
             }
@@ -431,6 +469,115 @@ class SettingsActivity : AppCompatActivity() {
     /**
      * 显示开关切换弹窗
      */
+
+    @SuppressLint("SetTextI18n")
+    private fun updateLoadingAnimationStatus() {
+        val customPath = preferencesStorage.loadingAnimationCustomPath
+        binding.textLoadingAnimationStatus.text = if (customPath != null) {
+            val file = java.io.File(customPath)
+            if (file.exists()) {
+                val kb = file.length() / 1024
+                "GIF 自定义 (${kb}KB)"
+            } else {
+                "GIF 自定义 (文件丢失)"
+            }
+        } else {
+            "GIF 内置"
+        }
+    }
+
+    /**
+     * GIF 预览确认弹窗：选中自定义 GIF 后显示预览，让用户确认是否使用。
+     */
+    @SuppressLint("SetTextI18n")
+    private fun showGifPreviewDialog(gifFile: java.io.File) {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(
+            this, R.style.ThemeOverlay_Chat_BottomSheet
+        )
+        val view = layoutInflater.inflate(R.layout.dialog_gif_preview, null)
+        dialog.setContentView(view)
+
+        val imagePreview = view.findViewById<android.widget.ImageView>(R.id.gifPreview)
+        val textInfo = view.findViewById<android.widget.TextView>(R.id.gifPreviewInfo)
+        val btnCancel = view.findViewById<android.widget.TextView>(R.id.btnCancel)
+        val btnConfirm = view.findViewById<android.widget.TextView>(R.id.btnConfirm)
+
+        imagePreview.load(gifFile) { crossfade(true) }
+        val kb = gifFile.length() / 1024
+        textInfo.text = "文件大小: ${kb}KB\n路径: ${gifFile.name}"
+
+        btnCancel.setOnClickListener {
+            // 放弃：删除已拷贝文件，回退到内置 GIF
+            gifFile.delete()
+            preferencesStorage.loadingAnimationCustomPath = null
+            updateLoadingAnimationStatus()
+            dialog.dismiss()
+        }
+
+        btnConfirm.setOnClickListener {
+            dialog.dismiss()
+            ToastTop.show(this, "自定义 GIF 已设置（${kb}KB）")
+        }
+
+        dialog.setOnDismissListener {
+            updateLoadingAnimationStatus()
+        }
+
+        dialog.behavior.apply {
+            isFitToContents = true
+            skipCollapsed = false
+            isHideable = true
+            state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        }
+        dialog.show()
+    }
+
+    /**
+     * 加载动画选择弹窗：GIF 内置 / GIF 自定义 / 清除自定义
+     */
+    private fun showLoadingAnimationDialog() {
+        val hasCustomGif = preferencesStorage.loadingAnimationCustomPath != null
+            && java.io.File(preferencesStorage.loadingAnimationCustomPath!!).exists()
+
+        val options = mutableListOf("GIF 内置", "GIF 自定义")
+        val descriptions = mutableListOf(
+            "使用内置 nothing.gif 动图",
+            "从本地文件选择 GIF"
+        )
+        var currentIndex = 0
+        if (hasCustomGif) {
+            options.add("清除自定义 GIF")
+            descriptions.add("删除已上传的自定义 GIF，回到内置 GIF")
+            currentIndex = 1
+        }
+
+        com.example.chat.ui.settings.dialog.StringChoiceDialog.show(
+            context = this,
+            title = "加载动画",
+            options = options,
+            descriptions = descriptions,
+            currentIndex = currentIndex
+        ) { idx ->
+            when (idx) {
+                0 -> {
+                    preferencesStorage.loadingAnimationCustomPath = null
+                    updateLoadingAnimationStatus()
+                    ToastTop.show(this, "已切换为内置 GIF 加载动画")
+                }
+                1 -> {
+                    gifPickerLauncher.launch("image/gif")
+                }
+                2 -> {
+                    val f = preferencesStorage.loadingAnimationCustomPath?.let { java.io.File(it) }
+                    f?.delete()
+                    preferencesStorage.loadingAnimationCustomPath = null
+                    updateLoadingAnimationStatus()
+                    ToastTop.show(this, "已清除自定义 GIF，恢复内置 GIF")
+                }
+            }
+        }
+    }
+
     private fun showToggleDialog(
         title: String,
         currentEnabled: Boolean,
@@ -459,6 +606,38 @@ class SettingsActivity : AppCompatActivity() {
             com.example.chat.infra.mqtt.MqttConnectionState.CONNECTING -> "连接中"
             com.example.chat.infra.mqtt.MqttConnectionState.FAILED -> "连接失败"
             com.example.chat.infra.mqtt.MqttConnectionState.DISCONNECTED -> "未连接"
+        }
+    }
+
+    /**
+     * 配置 Claude Code 工作目录（远端 Windows 路径）
+     *
+     * 留空 = 禁用 ClaudeCodeTool，避免 LLM 幻觉路径。
+     * 弹窗中提示用户应使用 `C:\Users\Administrator\Desktop\claude` 或其子目录。
+     */
+    private fun showClaudeCodeWorkingDirDialog() {
+        val current = preferencesStorage.claudeCodeWorkingDir ?: ""
+        ModernDialogHelper.showSingleInputDialog(
+            context = this,
+            title = "Claude Code 工作目录",
+            hint = "例如 C:\\\\Users\\\\Administrator\\\\Desktop\\\\claude",
+            value = current,
+            showHint = true,
+            hintText = "Claude Code Agent 跑在远端 Windows 上，工作目录必须是那台机器上的真实路径。\n" +
+                "留空将禁用 claudeCode 工具。",
+            isPassword = false,
+        ) { newValue ->
+            val trimmed = newValue.trim()
+            preferencesStorage.claudeCodeWorkingDir = trimmed
+            // 重新读 → 立即刷新显示
+            binding.textClaudeCodeWorkingDir.text = trimmed.takeIf { it.isNotBlank() }?.let {
+                if (it.length > 40) it.take(37) + "..." else it
+            } ?: "未配置"
+            ToastTop.show(
+                this,
+                if (trimmed.isBlank()) "ClaudeCodeTool 已禁用"
+                else "工作目录已保存"
+            )
         }
     }
 

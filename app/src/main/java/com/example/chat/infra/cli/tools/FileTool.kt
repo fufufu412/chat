@@ -2,6 +2,7 @@ package com.example.chat.infra.cli.tools
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
@@ -253,7 +254,7 @@ class FileTool(private val context: Context) {
     @ToolMethod(
         name = "readFile",
         title = "读取文件",
-        description = """读取并解析本地文件内容。支持 txt/md/json/csv/xml/html/kt/java/py/pdf/docx/xlsx/pptx 等格式。
+        description = """读取并解析本地文件内容。支持 txt/md/html/kt/java/py/js/ts/c/cpp/go/rs/swift 等文本和代码文件格式，不支持结构化文件（如 json/csv/xml/pdf/docx/xlsx/pptx）。
 
 大文件读取建议：使用 startLine / endLine / maxLines 参数分块读取，避免单次返回吃光上下文窗口。
 例如 10000 行的日志文件：readFile(path, startLine=1, maxLines=500) 先读头 500 行，
@@ -261,12 +262,12 @@ class FileTool(private val context: Context) {
 
 支持的路径形式:
 - 绝对路径（如 /data/.../files/notes.md）：直接读取
-- files:// 相对路径（如 files://scripts-output/script_weather_xxx.json）：自动解析为 filesDir 下的文件，
+- files:// 相对路径（如 files://scripts-output/script_weather_xxx.txt）：自动解析为 filesDir 下的文件，
   可直接用于读回 <output path="files://..."> 协议标签里指代的产物
 - 不支持 http/https/ftp 等网络路径"""
     )
     suspend fun readFile(
-        @ToolParam("filePath", description = "文件的完整路径。支持绝对路径或 files:// 相对路径（如 files://scripts-output/xxx.json，会解析为 filesDir 下的文件）") filePath: String,
+        @ToolParam("filePath", description = "文件的完整路径。支持绝对路径或 files:// 相对路径（如 files://scripts-output/xxx.txt，会解析为 filesDir 下的文件）") filePath: String,
         @ToolParam("startLine", description = "起始行号（1-based，含），默认 1", defaultValue = "1") startLine: Int = 1,
         @ToolParam("endLine", description = "结束行号（1-based，含），默认到文件末尾", defaultValue = "-1") endLine: Int = -1,
         @ToolParam("maxLines", description = "本块最多返回多少行（防止 LLM 误传巨大范围），默认 500", defaultValue = "500") maxLines: Int = 500
@@ -287,11 +288,20 @@ class FileTool(private val context: Context) {
         val file = resolved
 
         if (!file.exists()) {
+            // 兜底：路径可能来自 content:// URI 的路径部分（如 /external/downloads/123）
+            // LLM 在同一对话中可能沿用之前记忆的 content URI 路径而非真实文件路径。
+            val contentUri = resolveContentUri(filePath)
+            if (contentUri != null) {
+                return@withContext readContentUri(contentUri, filePath, startLine, endLine, maxLines)
+            }
             return@withContext "错误：文件不存在 - $filePath"
         }
 
-        // 越界检查：仅允许读应用私有目录下的文件，防止 LLM 把任意系统路径喂进来
-        // 合法路径：filesDir（createFile / RoleFileStore + scripts-output 产物）+ cacheDir（用户附件缓存目录）
+        // 越界检查：仅允许读应用私有目录或共享上传目录下的文件，防止 LLM 把任意系统路径喂进来
+        // 合法路径：
+        //   - filesDir（createFile / RoleFileStore + scripts-output 产物）
+        //   - cacheDir（历史用户附件缓存，旧版本上传路径）
+        //   - /sdcard/Documents/ChatApp/（共享上传目录，Termux/Shizuku 均可访问）
         val canonical = try {
             file.canonicalPath
         } catch (e: IOException) {
@@ -299,13 +309,25 @@ class FileTool(private val context: Context) {
         }
         val filesRoot = context.filesDir.canonicalPath
         val cacheRoot = context.cacheDir.canonicalPath
-        if (!canonical.startsWith(filesRoot) && !canonical.startsWith(cacheRoot)) {
-            return@withContext "错误：拒绝读取应用私有目录之外的文件"
+        val sharedRoot = try {
+            File(Environment.getExternalStorageDirectory(), "Documents/ChatApp").canonicalPath
+        } catch (e: Exception) { null }
+        val isAllowed = canonical.startsWith(filesRoot) ||
+            canonical.startsWith(cacheRoot) ||
+            (sharedRoot != null && canonical.startsWith(sharedRoot))
+        if (!isAllowed) {
+            return@withContext "错误：拒绝读取应用私有目录或共享上传目录之外的文件"
         }
 
         val ext = file.extension.lowercase()
-        if (!FileParser.isSupported(ext)) {
-            return@withContext "错误：不支持的文件类型 - $ext"
+        // 仅允许文本和代码文件，不支持结构化文件（json/csv/xml/pdf/docx/xlsx/pptx）
+        val textTypes = setOf(
+            "txt", "text", "md", "markdown", "html", "htm",
+            "kt", "kts", "java", "py", "js", "mjs", "ts", "tsx",
+            "c", "cpp", "h", "hpp", "go", "rs", "swift"
+        )
+        if (ext !in textTypes) {
+            return@withContext "错误：readFile 仅支持文本和代码文件，不支持 $ext 格式"
         }
 
         try {
@@ -313,28 +335,17 @@ class FileTool(private val context: Context) {
             val parsed = FileParser.parse(context, uri, ext)
             val cfg = fileReadConfig
 
-            // 文本类：按行窗口切分（startLine / endLine / maxLines）
-            // PDF / Office：保留整段解析（按页/段落有结构，强行按行切会破坏）
-            val isTextType = ext in setOf(
-                "txt", "text", "md", "markdown", "json", "csv", "xml", "html", "htm",
-                "kt", "kts", "java", "py", "js", "mjs", "ts", "tsx",
-                "c", "cpp", "h", "hpp", "go", "rs", "swift"
+            // 按行窗口切分（startLine / endLine / maxLines），所有支持的文件类型均为文本
+            val effectiveMaxLines = if (maxLines <= 0) cfg.maxLinesPerChunk else maxLines.coerceAtMost(cfg.maxLinesPerChunk)
+            val s = if (startLine < 1) 1 else startLine
+            val e = if (endLine < 0) Int.MAX_VALUE else endLine
+            val result = FileParser.truncateByLines(
+                content = parsed.content,
+                startLine = s,
+                endLine = e,
+                maxLines = effectiveMaxLines,
+                truncateChars = cfg.maxChunkChars
             )
-            val result = if (isTextType) {
-                val effectiveMaxLines = if (maxLines <= 0) cfg.maxLinesPerChunk else maxLines.coerceAtMost(cfg.maxLinesPerChunk)
-                val s = if (startLine < 1) 1 else startLine
-                val e = if (endLine < 0) Int.MAX_VALUE else endLine
-                FileParser.truncateByLines(
-                    content = parsed.content,
-                    startLine = s,
-                    endLine = e,
-                    maxLines = effectiveMaxLines,
-                    truncateChars = cfg.maxChunkChars
-                )
-            } else {
-                // PDF / Office 仍走单次全文截断（contentTruncateChars）
-                FileParser.truncate(parsed.content, cfg.contentTruncateChars)
-            }
 
             FileParser.formatFileForLLM(
                 fileName = file.name,
@@ -346,5 +357,85 @@ class FileTool(private val context: Context) {
         } catch (e: Exception) {
             "错误：文件解析失败 - ${e.message}"
         }
+    }
+
+    // ========== content:// URI 兜底解析 ==========
+
+    /** 将类似 `/external/downloads/123` 的路径还原为 `content://media/external/downloads/123`。 */
+    private fun resolveContentUri(path: String): Uri? {
+        // 匹配 /external/<collection>/<id> 模式，这是 content://media 的 URI 路径部分
+        if (path.startsWith("/external/")) {
+            val uri = Uri.parse("content://media$path")
+            // 快速验证：尝试通过 ContentResolver 获取 type
+            val mimeType = try {
+                context.contentResolver.getType(uri)
+            } catch (e: Exception) { null }
+            if (mimeType != null) return uri
+        }
+        return null
+    }
+
+    /** 通过 ContentResolver 读取 content:// URI 指向的文件。 */
+    private suspend fun readContentUri(
+        contentUri: Uri,
+        originalPath: String,
+        startLine: Int,
+        endLine: Int,
+        maxLines: Int
+    ): String = withContext(Dispatchers.IO) {
+        // 从 ContentResolver 获取 MIME type 和 displayName 以推断扩展名
+        val mimeType = context.contentResolver.getType(contentUri) ?: "application/octet-stream"
+        val ext = mimeToExt(mimeType)
+        val textTypes = setOf(
+            "txt", "text", "md", "markdown", "html", "htm",
+            "kt", "kts", "java", "py", "js", "mjs", "ts", "tsx",
+            "c", "cpp", "h", "hpp", "go", "rs", "swift"
+        )
+        if (ext !in textTypes) {
+            return@withContext "错误：readFile 仅支持文本和代码文件，不支持 $ext 格式（MIME: $mimeType）"
+        }
+        try {
+            val parsed = FileParser.parse(context, contentUri, ext)
+            val cfg = fileReadConfig
+            val effectiveMaxLines = if (maxLines <= 0) cfg.maxLinesPerChunk else maxLines.coerceAtMost(cfg.maxLinesPerChunk)
+            val s = if (startLine < 1) 1 else startLine
+            val e = if (endLine < 0) Int.MAX_VALUE else endLine
+            val result = FileParser.truncateByLines(
+                content = parsed.content,
+                startLine = s,
+                endLine = e,
+                maxLines = effectiveMaxLines,
+                truncateChars = cfg.maxChunkChars
+            )
+            FileParser.formatFileForLLM(
+                fileName = contentUri.lastPathSegment ?: "file",
+                fileType = ext,
+                fileSizeBytes = parsed.content.length.toLong(),
+                parsedContent = result.content,
+                isTruncated = result.isTruncated
+            )
+        } catch (e: Exception) {
+            "错误：通过 content URI 读取失败 - ${e.message}"
+        }
+    }
+
+    /** 简单 MIME → 扩展名映射（覆盖常见文档类型）。 */
+    private fun mimeToExt(mime: String): String = when {
+        mime.contains("text/plain") -> "txt"
+        mime.contains("text/markdown") || mime.contains("text/x-markdown") -> "md"
+        mime.contains("json") -> "json"
+        mime.contains("csv") -> "csv"
+        mime.contains("html") -> "html"
+        mime.contains("pdf") -> "pdf"
+        mime.contains("wordprocessingml") || mime.contains("msword") -> "docx"
+        mime.contains("spreadsheetml") || mime.contains("excel") -> "xlsx"
+        mime.contains("presentationml") || mime.contains("powerpoint") -> "pptx"
+        mime.contains("xml") -> "xml"
+        mime.contains("kotlin") || mime.contains("x-kotlin") -> "kt"
+        mime.contains("java") -> "java"
+        mime.contains("python") || mime.contains("x-python") -> "py"
+        mime.contains("javascript") -> "js"
+        mime.contains("typescript") -> "ts"
+        else -> "txt"
     }
 }

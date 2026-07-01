@@ -6,4 +6,8 @@
     <item type="id" name="floating_webview_container" />
     <!-- 终端悬浮窗内容容器 ID -->
     <item type="id" name="terminal_floating_content" />
+    <!-- 分屏容器 ID -->
+    <item type="id" name="split_view_container" />
+    <!-- 分屏面板 WebView 容器 ID -->
+    <item type="id" name="split_pane_webview_container" />
 </resources>

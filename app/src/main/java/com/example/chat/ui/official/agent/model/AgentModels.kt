@@ -52,6 +52,8 @@ data class AgentTask(
     val state: TaskState = TaskState.Created,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Model name reported by gateway (from TaskStarted event's model field). */
+    val model: String? = null,
 )
 
 // ---------------------------------------------------------------------------

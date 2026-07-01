@@ -1,6 +1,10 @@
 package com.example.chat.infra.cli.tools
 
 import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import com.example.chat.annotations.Tool
@@ -20,7 +24,7 @@ import com.example.chat.infra.cli.termux.TermuxConstants.ALLOWED_PREFIXES
 import com.example.chat.infra.cli.termux.TermuxConstants.BLOCKED_COMMANDS
 import com.example.chat.infra.cli.termux.TermuxConstants.DEFAULT_TIMEOUT_MS
 import com.example.chat.infra.cli.termux.TermuxConstants.MAX_SCRIPT_BYTES
-import com.example.chat.infra.cli.termux.TermuxConstants.SKILLS_DIR_NAME
+import com.example.chat.core.agent.skill.SkillsPath
 import com.example.chat.infra.cli.termux.TermuxConstants.TERMUX_HOME
 import com.example.chat.infra.cli.termux.TermuxExecutor
 import com.example.chat.infra.storage.PreferencesStorage
@@ -215,7 +219,7 @@ class TermuxTool(
         }
 
         // 1. 定位源脚本
-        val srcDir = File(context.filesDir, "$SKILLS_DIR_NAME/$skillId/scripts")
+        val srcDir = SkillsPath.scriptsDir(context, skillId)
         if (!srcDir.exists()) {
             return@withContext "错误: skill '$skillId' 没有 scripts 目录\n路径: ${srcDir.absolutePath}"
         }
@@ -253,6 +257,11 @@ class TermuxTool(
         // P1 协议化重构:同步共享 lib 库(只在 .py 脚本时需要,Termux 端路径 $TERMUX_SKILLS_ROOT/lib/)
         if (interpreter == "python3") {
             parts += computeSharedLibSyncCommands()
+            // ★ 额外:确保脚本所在目录也有 output.py(Python sys.path[0] 自动包含脚本目录)
+            val libOutputPy = "$TERMUX_SKILLS_ROOT/lib/output.py"
+            val localOutputPy = "$termuxScriptDir/output.py"
+            parts += "[ -f ${shellEscape(libOutputPy)} ] && [ ! -f ${shellEscape(localOutputPy)} ] && " +
+                "cp ${shellEscape(libOutputPy)} ${shellEscape(localOutputPy)} || true"
         }
 
         parts += computeEnvSyncCommands()
@@ -348,12 +357,15 @@ class TermuxTool(
         workDir: String,
         extraEnvVars: Map<String, String> = emptyMap(),
     ): String {
+        // 解析命令中 content:// URI 路径部分（如 /external/downloads/123）为真实文件路径，
+        // 兼容 LLM 沿用旧对话上下文记忆路径的场景
+        val resolvedCommand = resolveContentUriPaths(command)
         if (!TermuxExecutor.isTermuxInstalled(context)) return buildTermuxNotFoundMessage()
 
         val timeoutMs = preferencesStorage.termuxMaxTimeoutMs.toLong()
             .coerceIn(DEFAULT_TIMEOUT_MS, 300_000L)
         val envVars = EnvLoader.load(context) + extraEnvVars
-        val fullCommand = buildCommandWithEnv(command, envVars)
+        val fullCommand = buildCommandWithEnv(resolvedCommand, envVars)
 
         // SSH 后端:优先试用(不需要 RUN_COMMAND 权限/就绪检查)
         val sshEnabled = configLoader.effectiveTermuxSshEnabled(preferencesStorage)
@@ -432,6 +444,61 @@ class TermuxTool(
             safeOutput.ifEmpty { "命令执行成功" }
         } else {
             "错误: 退出码 ${outcome.exitCode}${if (safeOutput.isNotEmpty()) "\n$safeOutput" else ""}"
+        }
+    }
+
+    // ========== content:// URI 路径解析 ==========
+
+    /** 扫描命令中的 content:// URI 路径部分（如 /external/downloads/123），替换为真实文件路径。 */
+    private fun resolveContentUriPaths(command: String): String {
+        // 匹配 /external/<collection>/<id> 模式
+        val regex = Regex("/external/\\w+/(\\d+)")
+        return regex.replace(command) { match ->
+            val realPath = queryRealPathForContentUri(match.value)
+            if (realPath != null) {
+                Log.d(TAG, "路径解析: ${match.value} → $realPath")
+                realPath
+            } else {
+                match.value // 保持原样
+            }
+        }
+    }
+
+    /**
+     * 通过 content:// URI 路径部分查询 MediaStore，获取文件在共享存储上的真实路径。
+     * 例如: /external/downloads/123 → /storage/emulated/0/Documents/ChatApp/hash_name.pdf
+     */
+    private fun queryRealPathForContentUri(pathSegment: String): String? {
+        return try {
+            val uri = Uri.parse("content://media$pathSegment")
+            val resolver = context.contentResolver
+            // 优先查询 RELATIVE_PATH + DISPLAY_NAME（API 29+ 推荐方式）
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val projection = arrayOf(
+                    MediaStore.Downloads.RELATIVE_PATH,
+                    MediaStore.Downloads.DISPLAY_NAME
+                )
+                resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val relPath = cursor.getString(0)
+                        val displayName = cursor.getString(1)
+                        if (relPath != null && displayName != null) {
+                            return "${Environment.getExternalStorageDirectory()}/$relPath/$displayName"
+                        }
+                    }
+                }
+            }
+            // 降级：查 DATA 列（API 28-）
+            val projection = arrayOf(MediaStore.MediaColumns.DATA)
+            resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    return cursor.getString(0)
+                }
+            }
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "查询 MediaStore 真实路径失败: ${e.message}")
+            null
         }
     }
 
@@ -564,16 +631,16 @@ class TermuxTool(
     private suspend fun computeSharedLibSyncCommands(): List<String> {
         val termuxLibDir = "$TERMUX_SKILLS_ROOT/lib"
         // 尝试 1:Android 端 filesDir 副本
-        val androidLibDir = File(context.filesDir, "$SKILLS_DIR_NAME/lib")
+        val androidLibDir = SkillsPath.libDir(context)
         val fromFiles = if (androidLibDir.isDirectory) {
             androidLibDir.listFiles()?.filter { it.isFile } ?: emptyList()
         } else emptyList()
 
         // 尝试 2:从 assets 直接读取(确保 lib 始终可用,即便 Android 端提取未触发)
-        val libAssetNames = listOf("output.py")
+        val libAssetNames = listOf(SkillsPath.OUTPUT_PY)
         val fromAssets: List<Pair<String, ByteArray>> = libAssetNames.mapNotNull { name ->
             try {
-                context.assets.open("$SKILLS_DIR_NAME/lib/$name").use { name to it.readBytes() }
+                context.assets.open(SkillsPath.assetLibPath(name)).use { name to it.readBytes() }
             } catch (e: Exception) {
                 Log.w(TAG, "syncSharedLibs:assets 读 $name 失败: ${e.message}")
                 null
