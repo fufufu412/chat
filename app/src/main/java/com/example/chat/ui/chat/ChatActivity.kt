@@ -1144,8 +1144,7 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
             return
         }
         // 仅把解析成功的文件注入到提示词，解析中 / 解析失败的文件一律排除
-        // 路径优先使用 localFilePath（共享存储真实路径），
-        // 兜底用 uri.path（兼容旧版 content URI 路径）
+        // 路径使用 localFilePath（工作目录真实路径），LLM 通过此路径读取文件
         val attachedFiles = if (hasFiles) {
             filePreviewManager.files
                 .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
@@ -1155,6 +1154,13 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
                 }
         } else emptyList()
         val stillHasFileIntent = hasFiles && attachedFiles.isNotEmpty()
+
+        // 保存待同步文件信息：发送成功后异步同步到共享存储（供 Termux/Shizuku 访问）
+        val filesToSync = if (stillHasFileIntent) {
+            filePreviewManager.files
+                .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
+                .mapNotNull { f -> f.localFilePath?.let { it to f.fileName } }
+        } else emptyList()
 
         if (stillHasFileIntent) {
             viewModel.onEvent(
@@ -1175,6 +1181,15 @@ class ChatActivity : AppCompatActivity(), MessageInteractionListener {
         updateImagePreview()
         filePreviewManager.clear()
         updateFilePreview()
+
+        // 异步同步文件到共享存储（失败不影响聊天功能）
+        if (filesToSync.isNotEmpty()) {
+            lifecycleScope.launch {
+                for ((localPath, fileName) in filesToSync) {
+                    filePreviewManager.syncToSharedStorage(localPath, fileName)
+                }
+            }
+        }
     }
 
     private fun observeState() {
