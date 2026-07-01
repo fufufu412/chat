@@ -202,29 +202,103 @@ img { max-width: 100%; border-radius: 8px; margin: 8px 0; display: block; }
             .replace("'", "&#39;")
     }
 
-    // ===== DOC → HTML（简单文本包裹，图片提取有限） =====
+    // ===== DOC → HTML（段落样式 + 字符格式 + 表格） =====
 
     private fun convertDocToHtml(context: Context, uri: Uri): String? {
-        // 旧格式 .doc 图片提取复杂，先做文本 HTML 包裹
         return try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 HWPFDocument(input).use { doc ->
-                    WordExtractor(doc).use { extractor ->
-                        val paragraphs = extractor.paragraphText
-                        val body = paragraphs.joinToString("</p>\n<p>") { escapeHtml(it) }
-                        """<!DOCTYPE html>
+                    val sb = StringBuilder()
+                    sb.append("""<!DOCTYPE html>
 <html><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0">
 <style>
 body { font-family: -apple-system, 'Noto Sans SC', sans-serif; color: #4A4A4A; background: #FAFAFA; padding: 16px; line-height: 1.7; font-size: 14px; word-wrap: break-word; margin: 0; }
+h1 { color: #3A3A3A; font-size: 22px; border-bottom: 1px solid #E0DCD8; padding-bottom: 8px; margin: 16px 0 8px; }
+h2 { color: #3A3A3A; font-size: 18px; margin: 16px 0 8px; }
+h3 { color: #3A3A3A; font-size: 16px; margin: 12px 0 6px; }
 p { margin: 8px 0; }
-</style></head><body><p>$body</p></body></html>"""
+table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+th, td { border: 1px solid #DDD8D3; padding: 8px 12px; text-align: left; font-size: 13px; }
+th { background: #F2EDE8; font-weight: 500; }
+</style></head><body>
+""")
+
+                    val range = doc.range
+                    val numParagraphs = range.numParagraphs()
+
+                    var i = 0
+                    while (i < numParagraphs) {
+                        val para = range.getParagraph(i)
+
+                        // 表格段落：HWPF 中表格段落连续出现，用 Table 提取
+                        if (para.isInTable) {
+                            // 找到对应的 Table 对象
+                            val table = range.getTable(para)
+                            if (table != null) {
+                                sb.append("<table>\n")
+                                for (rowIdx in 0 until table.numRows()) {
+                                    val row = table.getRow(rowIdx)
+                                    sb.append("<tr>")
+                                    for (c in 0 until row.numCells()) {
+                                        val cell = row.getCell(c)
+                                        val tag = if (rowIdx == 0) "th" else "td"
+                                        val text = escapeHtml(cell.text().trim().replace("\n", " "))
+                                        sb.append("<$tag>$text</$tag>")
+                                    }
+                                    sb.append("</tr>\n")
+                                }
+                                sb.append("</table>\n")
+                                // 跳过整个表格的段落
+                                i += table.numParagraphs()
+                                continue
+                            }
+                        }
+
+                        // 普通段落
+                        val text = buildDocParagraphHtml(para)
+                        if (text.isNotBlank()) {
+                            // 根据段落样式确定标签
+                            val styleIdx = para.styleIndex.toInt()
+                            val tag = when (styleIdx) {
+                                1 -> "h1"
+                                2 -> "h2"
+                                3 -> "h3"
+                                else -> "p"
+                            }
+                            sb.append("<$tag>").append(text).append("</$tag>\n")
+                        }
+
+                        i++
                     }
+
+                    sb.append("</body></html>")
+                    sb.toString()
                 }
             }
         } catch (e: Exception) {
             null
         }
+    }
+
+    /**
+     * 构建 .doc 段落的 HTML 内容，保留字符级格式（粗体/斜体）。
+     */
+    private fun buildDocParagraphHtml(para: org.apache.poi.hwpf.usermodel.Paragraph): String {
+        val sb = StringBuilder()
+        for (j in 0 until para.numCharacterRuns()) {
+            val run = para.getCharacterRun(j)
+            val t = run.text() ?: continue
+            if (t.isBlank() && t != " ") continue
+            val escaped = escapeHtml(t)
+            when {
+                run.isBold && run.isItalic -> sb.append("<strong><em>$escaped</em></strong>")
+                run.isBold -> sb.append("<strong>$escaped</strong>")
+                run.isItalic -> sb.append("<em>$escaped</em>")
+                else -> sb.append(escaped)
+            }
+        }
+        return sb.toString()
     }
 
     // ===== XLSX → HTML（HTML 表格 + 单元格样式） =====
