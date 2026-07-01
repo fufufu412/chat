@@ -33,6 +33,7 @@ import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
 import com.example.chat.ui.chat.widget.TaskStateManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -93,10 +95,110 @@ class ChatViewModel @Inject constructor(
         // 与 ChatActivity.TYPING_INDICATOR.id / TypingMessageViewHolder.TYPING_MESSAGE_ID
         // 保持一致，作为 TypingStreamStore 的 key
         private const val TYPING_INDICATOR_ID = "typing_indicator"
+        // 🔧 ANR 修复：工具回调批量合并窗口（ms）
+        private const val TOOL_BATCH_INTERVAL_MS = 50L
+    }
+
+    /**
+     * 🔧 ANR 修复：工具结果更新数据（用于节流缓冲）
+     */
+    private data class ToolResultUpdate(
+        val toolCallId: String,
+        val toolName: String,
+        val result: String,
+        val isError: Boolean,
+        val serverId: String?,
+        val invokeResult: com.example.chat.core.protocol.InvokeResult?
+    )
+
+    /**
+     * 🔧 ANR 修复：刷新待处理的工具回调批量更新到 _uiState。
+     * 在主线程执行，将缓冲区中的 onToolStart / onToolResult 合并为单次 _uiState.update。
+     */
+    private fun flushPendingToolUpdates() {
+        val starts = synchronized(pendingToolStarts) {
+            val copy = pendingToolStarts.toList()
+            pendingToolStarts.clear()
+            copy
+        }
+        val results = synchronized(pendingToolResults) {
+            val copy = pendingToolResults.toList()
+            pendingToolResults.clear()
+            copy
+        }
+        if (starts.isEmpty() && results.isEmpty()) return
+
+        _uiState.update { state ->
+            var currentCalls = state.currentToolCalls
+            var waiting = state.isWaitingForToolResults
+
+            // 批量添加 onToolStart
+            for (info in starts) {
+                currentCalls = currentCalls + info
+                waiting = true
+            }
+
+            // 批量应用 onToolResult
+            for (update in results) {
+                currentCalls = currentCalls.map { call ->
+                    if (call.id == update.toolCallId ||
+                        (update.toolCallId.isBlank() && call.name == update.toolName && call.isLoading)
+                    ) {
+                        call.copy(
+                            isLoading = false,
+                            result = update.result,
+                            error = if (update.isError) update.result else null,
+                            resultTimestamp = System.currentTimeMillis()
+                        )
+                    } else call
+                }
+                waiting = currentCalls.any { it.isLoading }
+            }
+
+            state.copy(
+                currentToolCalls = currentCalls,
+                isWaitingForToolResults = waiting
+            )
+        }
+
+        // 通知灵动岛（灵动岛自身有内部节流，高频调用无影响）
+        for (info in starts) {
+            val sessionId = _uiState.value.sessionId
+            floatingLiveIslandManager.onToolStart(info.name, info.arguments, sessionId)
+        }
+        for (update in results) {
+            val sessionId = _uiState.value.sessionId
+            floatingLiveIslandManager.onToolResult(update.toolName, update.result, update.isError, sessionId)
+        }
+    }
+
+    /**
+     * 🔧 ANR 修复：启动工具回调节流定时器。
+     * 首次 pending 时启动，定时在主线程刷新缓冲区。
+     */
+    private fun ensureToolBatchTimer() {
+        if (toolBatchJob?.isActive == true) return
+        toolBatchJob = viewModelScope.launch(Dispatchers.Main) {
+            while (true) {
+                delay(TOOL_BATCH_INTERVAL_MS)
+                flushPendingToolUpdates()
+            }
+        }
     }
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    // 🔧 ANR 修复：消息 ID 去重缓存（替代每次遍历整个 messages 列表的 .map{}.toSet()）
+    // 在所有 messages 增删路径中同步维护，确保 O(1) 去重检查
+    private val messageIdSet = mutableSetOf<String>()
+
+    // 🔧 ANR 修复：工具回调节流缓冲区
+    // 工具回调在 IO 线程密集触发时，将更新先推入缓冲区，
+    // 由主线程定时（50ms）批量合并应用，避免主线程消息队列拥塞
+    private val pendingToolStarts = mutableListOf<ToolCallInfo>()
+    private val pendingToolResults = mutableListOf<ToolResultUpdate>()
+    private var toolBatchJob: Job? = null
 
     // 当前正在执行的生成任务 Job，用于支持"停止生成"
     private var currentGenerationJob: Job? = null
@@ -365,9 +467,11 @@ class ChatViewModel @Inject constructor(
             skillId = artifact.skillId
         )
         orchestrator.saveMessage(msg, sessionId)
-        _uiState.update { state ->
-            if (msg.id in state.messages.map { it.id }.toSet()) state
-            else state.copy(messages = state.messages + msg)
+        // 🔧 ANR 修复：使用 messageIdSet 去重
+        if (messageIdSet.add(msg.id)) {
+            _uiState.update { state ->
+                state.copy(messages = state.messages + msg)
+            }
         }
     }
 
@@ -390,9 +494,11 @@ class ChatViewModel @Inject constructor(
             mcpAppSessionId = artifact.sessionId,
         )
         orchestrator.saveMessage(msg, sessionId)
-        _uiState.update { state ->
-            if (msg.id in state.messages.map { it.id }.toSet()) state
-            else state.copy(messages = state.messages + msg)
+        // 🔧 ANR 修复：使用 messageIdSet 去重
+        if (messageIdSet.add(msg.id)) {
+            _uiState.update { state ->
+                state.copy(messages = state.messages + msg)
+            }
         }
     }
 
@@ -411,9 +517,11 @@ class ChatViewModel @Inject constructor(
             logMessageId = botMessageId
         )
         orchestrator.saveMessage(msg, sessionId)
-        _uiState.update { state ->
-            if (msg.id in state.messages.map { it.id }.toSet()) state
-            else state.copy(messages = state.messages + msg)
+        // 🔧 ANR 修复：使用 messageIdSet 去重
+        if (messageIdSet.add(msg.id)) {
+            _uiState.update { state ->
+                state.copy(messages = state.messages + msg)
+            }
         }
     }
 
@@ -438,28 +546,20 @@ class ChatViewModel @Inject constructor(
                 messagesObserverJob?.cancel()
                 messagesObserverJob = viewModelScope.launch {
                     orchestrator.observeMessages(sessionId)
+                        // 🔧 ANR 修复：轻量级 distinctUntilChanged 比较器
+                        // 从 11 字段逐项比较简化为 4 字段快速指纹（id + type + content + audioLoading）
+                        // 其余字段变化（imageUrl/mcpAppUri 等）有独立处理路径，不依赖 Room Flow 触发
+                        // mcpAppTtlExpiresAt 故意不比较（TTL 变化有独立处理路径）
                         .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
-                            // 过滤掉只有 mcpAppTtlExpiresAt 变化的更新，避免触发不必要的 UI 重绘
                             if (old.size != new.size) return@distinctUntilChanged false
-                            old.zip(new).all { (oldMsg, newMsg) ->
-                                // 比较除 TTL 外的所有字段（TTL 变化有独立处理路径）
-                                oldMsg.id == newMsg.id &&
-                                        oldMsg.sender == newMsg.sender &&
-                                        oldMsg.type == newMsg.type &&
-                                        oldMsg.content == newMsg.content &&
-                                        oldMsg.timestamp == newMsg.timestamp &&
-                                        oldMsg.imageUrl == newMsg.imageUrl &&
-                                        oldMsg.audioFilePath == newMsg.audioFilePath &&
-                                        oldMsg.audioDuration == newMsg.audioDuration &&
-                                        oldMsg.isAudioLoading == newMsg.isAudioLoading &&
-                                        oldMsg.quotedMessage == newMsg.quotedMessage &&
-                                        oldMsg.mcpAppUri == newMsg.mcpAppUri &&
-                                        oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
-                                        oldMsg.mcpAppToolName == newMsg.mcpAppToolName
-                                // 故意不比较 mcpAppTtlExpiresAt
+                            old.zip(new).all { (o, n) ->
+                                o.id == n.id && o.type == n.type && o.content == n.content && o.isAudioLoading == n.isAudioLoading
                             }
                         }
                         .collect { messages ->
+                            // 🔧 ANR 修复：Room Flow 替换整个消息列表时，同步重建 messageIdSet
+                            messageIdSet.clear()
+                            messageIdSet.addAll(messages.map { it.id })
                             // 首次加载不受 isTyping 屏蔽影响：
                             // Activity 重建后恢复 isTyping=true 时，Room Flow 必须能
                             // 正常发射首次消息并关闭 loadingOverlay，否则界面卡死。
@@ -553,6 +653,11 @@ class ChatViewModel @Inject constructor(
         currentGenerationJob = null
         AgentStopSignal.isAgentRunning = false
         floatingLiveIslandManager.hideAll()
+        // 🔧 ANR 修复：停止工具回调节流定时器 + 清空缓冲区
+        toolBatchJob?.cancel()
+        toolBatchJob = null
+        synchronized(pendingToolStarts) { pendingToolStarts.clear() }
+        synchronized(pendingToolResults) { pendingToolResults.clear() }
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -640,6 +745,10 @@ class ChatViewModel @Inject constructor(
 
         // 更新 UI（文本气泡在前，文件卡片在后）
         val newMessages = listOfNotNull(userMessage) + orderedFileMessages
+        // 🔧 ANR 修复：同步维护 messageIdSet
+        for (msg in newMessages) {
+            messageIdSet.add(msg.id)
+        }
         _uiState.update {
             it.copy(
                 messages = it.messages + newMessages,
@@ -659,17 +768,11 @@ class ChatViewModel @Inject constructor(
                     arguments = arguments,
                     isLoading = true
                 )
-                _uiState.update { state ->
-                    state.copy(
-                        currentToolCalls = state.currentToolCalls + toolCallInfo,
-                        isWaitingForToolResults = true
-                    )
-                }
+                // 🔧 ANR 修复：推入节流缓冲区，由主线程定时批量合并
+                synchronized(pendingToolStarts) { pendingToolStarts.add(toolCallInfo) }
+                ensureToolBatchTimer()
 
-                // 通知灵动岛工具开始执行
-                floatingLiveIslandManager.onToolStart(toolName, arguments, sessionId)
-
-                // 通知 MCP Apps WebView 工具开始执行
+                // 通知 MCP Apps WebView 工具开始执行（轻量操作，无需节流）
                 serverId?.let { sid ->
                     try {
                         val argsMap = ARGS_GSON.fromJson(arguments, Map::class.java) as Map<String, Any?>
@@ -682,27 +785,13 @@ class ChatViewModel @Inject constructor(
 
             override fun onToolResult(toolCallId: String, toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
                 Log.d(TAG, "Tool result: $toolName, toolCallId=$toolCallId, error=$isError, serverId=$serverId")
-                _uiState.update { state ->
-                    val updatedCalls = state.currentToolCalls.map { call ->
-                        if (call.id == toolCallId || (toolCallId.isBlank() && call.name == toolName && call.isLoading)) {
-                            call.copy(
-                                isLoading = false,
-                                result = result,
-                                error = if (isError) result else null,
-                                resultTimestamp = System.currentTimeMillis()
-                            )
-                        } else call
-                    }
-                    state.copy(
-                        currentToolCalls = updatedCalls,
-                        isWaitingForToolResults = updatedCalls.any { it.isLoading }
-                    )
+                // 🔧 ANR 修复：推入节流缓冲区，由主线程定时批量合并
+                synchronized(pendingToolResults) {
+                    pendingToolResults.add(ToolResultUpdate(toolCallId, toolName, result, isError, serverId, invokeResult))
                 }
+                ensureToolBatchTimer()
 
-                // 通知灵动岛工具执行结果
-                floatingLiveIslandManager.onToolResult(toolName, result, isError, sessionId)
-
-                // 通知 MCP Apps WebView 工具执行结果
+                // 通知 MCP Apps WebView 工具执行结果（轻量操作，无需节流）
                 serverId?.let { sid ->
                     invokeResult?.let { ir ->
                         mcpAppsRenderer?.notifyToolResult(sid, ir)
@@ -723,13 +812,14 @@ class ChatViewModel @Inject constructor(
                     mcpAppToolName = serverName,
                     mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
                 )
-                // 保存到数据库 + 显式追加到 state（typing 期间 Room Flow 被屏蔽，
-                // 这里必须同步写 state 才能实时显示工具产物）
+                // 保存到数据库 + 显式追加到 state
                 viewModelScope.launch {
                     orchestrator.saveMessage(mcpAppMessage, sessionId)
-                    _uiState.update { state ->
-                        if (mcpAppMessage.id in state.messages.map { it.id }.toSet()) state
-                        else state.copy(messages = state.messages + mcpAppMessage)
+                    // 🔧 ANR 修复：使用 messageIdSet 去重
+                    if (messageIdSet.add(mcpAppMessage.id)) {
+                        _uiState.update { state ->
+                            state.copy(messages = state.messages + mcpAppMessage)
+                        }
                     }
                 }
             }
@@ -748,9 +838,11 @@ class ChatViewModel @Inject constructor(
                 // 保存到数据库 + 显式追加到 state
                 viewModelScope.launch {
                     orchestrator.saveMessage(imageMessage, sessionId)
-                    _uiState.update { state ->
-                        if (imageMessage.id in state.messages.map { it.id }.toSet()) state
-                        else state.copy(messages = state.messages + imageMessage)
+                    // 🔧 ANR 修复：使用 messageIdSet 去重
+                    if (messageIdSet.add(imageMessage.id)) {
+                        _uiState.update { state ->
+                            state.copy(messages = state.messages + imageMessage)
+                        }
                     }
                 }
             }
@@ -770,9 +862,11 @@ class ChatViewModel @Inject constructor(
                 )
                 viewModelScope.launch {
                     orchestrator.saveMessage(fileMessage, sessionId)
-                    _uiState.update { state ->
-                        if (fileMessage.id in state.messages.map { it.id }.toSet()) state
-                        else state.copy(messages = state.messages + fileMessage)
+                    // 🔧 ANR 修复：使用 messageIdSet 去重
+                    if (messageIdSet.add(fileMessage.id)) {
+                        _uiState.update { state ->
+                            state.copy(messages = state.messages + fileMessage)
+                        }
                     }
                 }
             }
@@ -951,9 +1045,10 @@ class ChatViewModel @Inject constructor(
 
         // 更新最终状态：同时将 bot 消息加入列表，消除 isTyping=false 与 messages 更新之间的空窗期
         _uiState.update { state ->
-            // 去重：仅添加列表中尚不存在的消息（Room Flow 后续发射可能已包含）
-            val existingIds = state.messages.map { it.id }.toSet()
-            val newMessages = messages.filter { it.id !in existingIds }
+            // 🔧 ANR 修复：使用 messageIdSet 去重（O(1) 查找 vs 旧版 O(n) 遍历 + Set 创建）
+            val newMessages = messages.filter { it.id !in messageIdSet }
+            // 同步维护 messageIdSet
+            for (msg in newMessages) messageIdSet.add(msg.id)
             state.copy(
                 messages = state.messages + newMessages,
                 isLoading = false,
@@ -1309,9 +1404,11 @@ class ChatViewModel @Inject constructor(
                 )
                 viewModelScope.launch {
                     orchestrator.saveMessage(mcpAppMessage, sessionId)
-                    _uiState.update { state ->
-                        if (mcpAppMessage.id in state.messages.map { it.id }.toSet()) state
-                        else state.copy(messages = state.messages + mcpAppMessage)
+                    // 🔧 ANR 修复：使用 messageIdSet 去重
+                    if (messageIdSet.add(mcpAppMessage.id)) {
+                        _uiState.update { state ->
+                            state.copy(messages = state.messages + mcpAppMessage)
+                        }
                     }
                 }
             }
@@ -1324,9 +1421,11 @@ class ChatViewModel @Inject constructor(
                 )
                 viewModelScope.launch {
                     orchestrator.saveMessage(imageMessage, sessionId)
-                    _uiState.update { state ->
-                        if (imageMessage.id in state.messages.map { it.id }.toSet()) state
-                        else state.copy(messages = state.messages + imageMessage)
+                    // 🔧 ANR 修复：使用 messageIdSet 去重
+                    if (messageIdSet.add(imageMessage.id)) {
+                        _uiState.update { state ->
+                            state.copy(messages = state.messages + imageMessage)
+                        }
                     }
                 }
             }
@@ -1341,9 +1440,11 @@ class ChatViewModel @Inject constructor(
                 )
                 viewModelScope.launch {
                     orchestrator.saveMessage(fileMessage, sessionId)
-                    _uiState.update { state ->
-                        if (fileMessage.id in state.messages.map { it.id }.toSet()) state
-                        else state.copy(messages = state.messages + fileMessage)
+                    // 🔧 ANR 修复：使用 messageIdSet 去重
+                    if (messageIdSet.add(fileMessage.id)) {
+                        _uiState.update { state ->
+                            state.copy(messages = state.messages + fileMessage)
+                        }
                     }
                 }
             }
@@ -1426,6 +1527,8 @@ class ChatViewModel @Inject constructor(
             val result = orchestrator.switchRole(roleId)
             result.onSuccess { sessionId ->
                 mcpAppInterceptor.clearDedupKeys()  // 角色切换 → 清空 MCP App 去重记录
+                // 🔧 ANR 修复：角色切换时清空 messageIdSet
+                messageIdSet.clear()
                 _uiState.update {
                     it.copy(
                         currentRole = orchestrator.getCurrentRole(),
@@ -1441,25 +1544,17 @@ class ChatViewModel @Inject constructor(
                 messagesObserverJob?.cancel()
                 messagesObserverJob = viewModelScope.launch {
                     orchestrator.observeMessages(sessionId)
+                        // 🔧 ANR 修复：轻量级比较器（同 initializeSession 中的优化）
                         .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
                             if (old.size != new.size) return@distinctUntilChanged false
-                            old.zip(new).all { (oldMsg, newMsg) ->
-                                oldMsg.id == newMsg.id &&
-                                        oldMsg.sender == newMsg.sender &&
-                                        oldMsg.type == newMsg.type &&
-                                        oldMsg.content == newMsg.content &&
-                                        oldMsg.timestamp == newMsg.timestamp &&
-                                        oldMsg.imageUrl == newMsg.imageUrl &&
-                                        oldMsg.audioFilePath == newMsg.audioFilePath &&
-                                        oldMsg.audioDuration == newMsg.audioDuration &&
-                                        oldMsg.isAudioLoading == newMsg.isAudioLoading &&
-                                        oldMsg.quotedMessage == newMsg.quotedMessage &&
-                                        oldMsg.mcpAppUri == newMsg.mcpAppUri &&
-                                        oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
-                                        oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                            old.zip(new).all { (o, n) ->
+                                o.id == n.id && o.type == n.type && o.content == n.content && o.isAudioLoading == n.isAudioLoading
                             }
                         }
                         .collect { messages ->
+                            // 🔧 ANR 修复：同步重建 messageIdSet
+                            messageIdSet.clear()
+                            messageIdSet.addAll(messages.map { it.id })
                             _uiState.update { it.copy(messages = messages) }
                         }
                 }
@@ -1474,6 +1569,8 @@ class ChatViewModel @Inject constructor(
         }
         preferencesStorage.orchestratorTokensUsed = 0
         mcpAppInterceptor.clearDedupKeys()  // 清空 MCP App 去重记录，下次调用重新创建面板
+        // 🔧 ANR 修复：清空消息时同步清空 messageIdSet
+        messageIdSet.clear()
         _uiState.update {
             it.copy(messages = emptyList(), orchestratorTokensUsed = 0)
         }
@@ -1648,10 +1745,14 @@ class ChatViewModel @Inject constructor(
      * 纯 UI 层操作，不涉及数据库/服务端持久化删除。
      */
     private fun deleteMessage(messageId: String) {
+        // 🔧 ANR 修复：同步维护 messageIdSet
+        messageIdSet.remove(messageId)
         _uiState.update { state ->
             state.copy(
                 messages = state.messages.filterNot { msg ->
-                    msg.id == messageId || msg.id.startsWith("${messageId}_")
+                    val matches = msg.id == messageId || msg.id.startsWith("${messageId}_")
+                    if (matches) messageIdSet.remove(msg.id)
+                    matches
                 }
             )
         }
@@ -1718,6 +1819,11 @@ class ChatViewModel @Inject constructor(
             val latestMessages = withTimeoutOrNull(1000L) {
                 orchestrator.observeMessages(sessionId).first()
             } ?: emptyList()
+            // 🔧 ANR 修复：同步重建 messageIdSet
+            if (latestMessages.isNotEmpty()) {
+                messageIdSet.clear()
+                messageIdSet.addAll(latestMessages.map { it.id })
+            }
             _uiState.update {
                 it.copy(
                     messages = if (latestMessages.isNotEmpty()) latestMessages else it.messages,
@@ -1734,25 +1840,17 @@ class ChatViewModel @Inject constructor(
             messagesObserverJob?.cancel()
             messagesObserverJob = launch {
                 orchestrator.observeMessages(sessionId)
+                    // 🔧 ANR 修复：轻量级比较器
                     .distinctUntilChanged { old: List<ChatUiMessage>, new: List<ChatUiMessage> ->
                         if (old.size != new.size) return@distinctUntilChanged false
-                        old.zip(new).all { (oldMsg, newMsg) ->
-                            oldMsg.id == newMsg.id &&
-                                    oldMsg.sender == newMsg.sender &&
-                                    oldMsg.type == newMsg.type &&
-                                    oldMsg.content == newMsg.content &&
-                                    oldMsg.timestamp == newMsg.timestamp &&
-                                    oldMsg.imageUrl == newMsg.imageUrl &&
-                                    oldMsg.audioFilePath == newMsg.audioFilePath &&
-                                    oldMsg.audioDuration == newMsg.audioDuration &&
-                                    oldMsg.isAudioLoading == newMsg.isAudioLoading &&
-                                    oldMsg.quotedMessage == newMsg.quotedMessage &&
-                                    oldMsg.mcpAppUri == newMsg.mcpAppUri &&
-                                    oldMsg.mcpAppServerId == newMsg.mcpAppServerId &&
-                                    oldMsg.mcpAppToolName == newMsg.mcpAppToolName
+                        old.zip(new).all { (o, n) ->
+                            o.id == n.id && o.type == n.type && o.content == n.content && o.isAudioLoading == n.isAudioLoading
                         }
                     }
                     .collect { messages ->
+                        // 🔧 ANR 修复：同步重建 messageIdSet
+                        messageIdSet.clear()
+                        messageIdSet.addAll(messages.map { it.id })
                         if (_uiState.value.isTyping) return@collect
                         _uiState.update {
                             it.copy(messages = messages, isInitialLoading = false)
