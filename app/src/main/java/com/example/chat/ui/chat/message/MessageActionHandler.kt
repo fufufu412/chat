@@ -27,6 +27,7 @@ import com.example.chat.ui.log.MessageLogActivity
 import com.example.chat.ui.common.FilePreviewWebView
 import com.example.chat.ui.common.HtmlPreviewHelper
 import com.example.chat.ui.common.ToastTop
+import com.github.barteksc.pdfviewer.scroll.DefaultScrollHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -403,6 +404,7 @@ class MessageActionHandler(
         val btnClose = dialog.findViewById<android.widget.ImageButton>(R.id.btnClosePreview)
         val btnRotate = dialog.findViewById<android.widget.ImageButton>(R.id.btnRotateScreen)
         val webView = dialog.findViewById<android.webkit.WebView>(R.id.webViewPreview)
+        val pdfView = dialog.findViewById<com.github.barteksc.pdfviewer.PDFView>(R.id.pdfViewPreview)
 
         textFileName.text = fileName
         btnClose.setOnClickListener { dialog.dismiss() }
@@ -410,6 +412,43 @@ class MessageActionHandler(
         // HTML / HTM 文件：复用 mcpapps config 层（安全 / 性能 / CSP），跳过 preview.html 中转
         if (fileType.lowercase() in HTML_FILE_TYPES) {
             HtmlPreviewHelper.show(activity as androidx.appcompat.app.AppCompatActivity, webView, filePath, fileName)
+            dialog.window?.setDimAmount(0.85f)
+            dialog.show()
+            dialog.window?.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            return
+        }
+
+        // PDF 文件：使用 Pdfium 原生渲染，隐藏 WebView
+        if (fileType.lowercase() == "pdf") {
+            webView.visibility = View.GONE
+            pdfView.visibility = View.VISIBLE
+
+            pdfView.fromFile(file)
+                .enableSwipe(true)
+                .swipeHorizontal(false)
+                .enableDoubletap(true)
+                .defaultPage(0)
+                .enableAnnotationRendering(false)
+                .scrollHandle(DefaultScrollHandle(activity))
+                .spacing(10)
+                .load()
+
+            // 横屏/竖屏切换
+            val originalOrientation = activity.requestedOrientation
+            btnRotate.setOnClickListener {
+                activity.requestedOrientation = if (activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                }
+            }
+            dialog.setOnDismissListener {
+                activity.requestedOrientation = originalOrientation
+            }
+
             dialog.window?.setDimAmount(0.85f)
             dialog.show()
             dialog.window?.setLayout(
@@ -455,16 +494,26 @@ class MessageActionHandler(
             injectIfReady()
         }
 
-        // 异步加载内容：二进制类型（PDF/Office）用 FileParser 解析，文本类型直接读取
+        // 异步加载内容：DOCX/DOC 本地转 HTML 走 WebView 直接加载，Office 其他类型用 FileParser 解析
         lifecycleScope.launch {
             parsedContent = try {
                 val uri = android.net.Uri.fromFile(file)
                 when (fileType.lowercase()) {
-                    "pdf" -> {
+                    "docx", "doc" -> {
+                        // DOCX/DOC：本地转 HTML，直接加载到 WebView（不走 preview.html）
+                        val html = com.example.chat.infra.file.OfficeFileParser.parseToHtml(activity.applicationContext, uri, fileType)
+                        if (html != null) {
+                            withContext(Dispatchers.Main) {
+                                webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                            }
+                            return@launch
+                        }
+                        // HTML 转换失败，fallback 到 Markdown
+                        renderFileType = "md"
                         val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
                         parsed.content
                     }
-                    "docx", "doc", "xlsx", "xls", "pptx", "ppt" -> {
+                    "xlsx", "xls", "pptx", "ppt" -> {
                         renderFileType = "md"
                         val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
                         parsed.content

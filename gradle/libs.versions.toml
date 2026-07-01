@@ -29,6 +29,7 @@ work = "2.9.0"
 playServicesLocation = "21.3.0"
 markwon = "4.6.2"
 pdfboxAndroid = "2.0.27.0"
+androidPdfViewer = "3.2.0-beta.3"
 poi = "5.2.5"
 desugarJdkLibs = "2.0.4"
 webkit = "1.10.0"
@@ -155,6 +156,7 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 
 # 文件解析
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
+android-pdf-viewer = { group = "com.github.mhiew", name = "android-pdf-viewer", version.ref = "androidPdfViewer" }
 poi-ooxml = { group = "org.apache.poi", name = "poi-ooxml", version.ref = "poi" }
 poi-scratchpad = { group = "org.apache.poi", name = "poi-scratchpad", version.ref = "poi" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
