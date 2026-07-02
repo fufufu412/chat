@@ -479,6 +479,14 @@
             android:launchMode="singleInstance" />
 
         <!-- FileProvider for camera images -->
+        <!-- DocViewerActivity 在 AndroidDocViewer 库 manifest 中已声明,
+             通过 tools:replace 显式指定莫兰迪主题,避免默认主题崩溃 -->
+        <activity
+            android:name="com.seapeak.docviewer.DocViewerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chat.DocViewer"
+            tools:replace="android:theme" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

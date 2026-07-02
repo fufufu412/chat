@@ -389,6 +389,7 @@ class MessageActionHandler(
         )
     }
 
+    @SuppressLint("SetJavaScriptEnabled")
     fun showFilePreview(filePath: String, fileName: String, fileType: String) {
         val file = java.io.File(filePath)
         if (!file.exists()) {
@@ -471,10 +472,36 @@ class MessageActionHandler(
             activity.requestedOrientation = originalOrientation
         }
 
-        // 用两个标记协调：页面加载完成 + 内容解析完成，两者都就绪后注入内容
+        // 通过 FilePreviewRouter 统一走 AndroidDocViewer 的预览格式：
+        // Office（doc/docx/xls/xlsx/ppt/pptx）+ Markdown + 文本/代码（txt/json/yaml/kt/py 等）
+        // 不在此集合的格式（pdf/htm/html/图片/音视频）走原路径
+        val lowerType = fileType.lowercase()
+        val canPreviewByDocViewer = lowerType in setOf(
+            "docx", "doc", "pptx", "ppt", "xlsx", "xls",  // Office
+            "md", "markdown",  // Markdown
+            // 文本/代码类（与 DocType.textExtensions 一致）
+            "txt", "text", "log",
+            "json", "xml", "csv", "tsv",
+            "yaml", "yml", "properties", "ini", "conf", "config", "cfg",
+            "java", "kt", "kts", "gradle", "js", "ts", "css", "html", "htm",
+            "sql", "sh", "bat", "c", "cpp", "h", "hpp", "py", "rb", "go", "rs", "php"
+        )
+
+        if (canPreviewByDocViewer) {
+            // 通过统一路由启动 DocViewerActivity,启动后立即 return,避免本地 Dialog 残留导致双重返回
+            try {
+                com.example.chat.infra.file.FilePreviewRouter.previewFile(activity, file.absolutePath, fileName)
+                return
+            } catch (e: Exception) {
+                Log.e("FilePreview", "AndroidDocViewer 启动失败, 降级到 preview.html", e)
+                // 降级到原有 WebView 路径（保留 FilePreviewWebView + renderContent）
+            }
+        }
+
+        // PDF / HTML / 图片 / 音视频 / 降级路径：走原 WebView/Dialog 路径
+        // 非 Office 文件：走 preview.html + renderContent() 注入
         var pageReady = false
         var parsedContent: String? = null
-        // 脚本产物 JSON 解析为 MD 后,渲染模式从 json 改为 md(LLM 端 readFile 不受影响)
         var renderFileType: String = fileType
 
         fun injectIfReady() {
@@ -494,25 +521,10 @@ class MessageActionHandler(
             injectIfReady()
         }
 
-        // 异步加载内容：DOCX/DOC/XLSX/XLS 本地转 HTML 走 WebView 直接加载，其他类型用 FileParser 解析
         lifecycleScope.launch {
             parsedContent = try {
                 val uri = android.net.Uri.fromFile(file)
                 when (fileType.lowercase()) {
-                    "docx", "doc", "xlsx", "xls" -> {
-                        // Office 文档：本地转 HTML，直接加载到 WebView（不走 preview.html）
-                        val html = com.example.chat.infra.file.OfficeFileParser.parseToHtml(activity.applicationContext, uri, fileType)
-                        if (html != null) {
-                            withContext(Dispatchers.Main) {
-                                webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                            }
-                            return@launch
-                        }
-                        // HTML 转换失败，fallback 到 Markdown
-                        renderFileType = "md"
-                        val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
-                        parsed.content
-                    }
                     "pptx", "ppt" -> {
                         renderFileType = "md"
                         val parsed = com.example.chat.infra.file.FileParser.parse(activity.applicationContext, uri, fileType)
@@ -520,8 +532,6 @@ class MessageActionHandler(
                     }
                     else -> {
                         val raw = file.readText(Charsets.UTF_8)
-                        // 脚本产物 JSON（filesDir/scripts-output/）→ 解析为 MD 渲染,
-                        // 提升聊天界面可读性。LLM 端 readFile 仍走原始 JSON,不受影响。
                         if (fileType.lowercase() == "json" && isScriptOutputArtifact(file)) {
                             renderFileType = "md"
                             JsonToMarkdownConverter.toMarkdown(raw)
@@ -584,7 +594,7 @@ class MessageActionHandler(
             val canonicalArtifact = artifactDir.canonicalPath
             val canonicalFile = file.canonicalPath
             canonicalFile.startsWith(canonicalArtifact + java.io.File.separator) ||
-                canonicalFile == canonicalArtifact
+                    canonicalFile == canonicalArtifact
         } catch (_: Exception) {
             false
         }

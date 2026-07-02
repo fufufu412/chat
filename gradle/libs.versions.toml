@@ -157,6 +157,8 @@ play-services-location = { group = "com.google.android.gms", name = "play-servic
 # 文件解析
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
 android-pdf-viewer = { group = "com.github.mhiew", name = "android-pdf-viewer", version.ref = "androidPdfViewer" }
+# AndroidDocViewer：基于 docxjs / PDF.js / SheetJS / pptx-preview 的统一文档预览（保留原始格式 + 分页）
+android-doc-viewer = { group = "com.github.seapeak233", name = "AndroidDocViewer", version = "0.3.1" }
 poi-ooxml = { group = "org.apache.poi", name = "poi-ooxml", version.ref = "poi" }
 poi-scratchpad = { group = "org.apache.poi", name = "poi-scratchpad", version.ref = "poi" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }

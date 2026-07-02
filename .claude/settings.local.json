@@ -210,7 +210,14 @@
       "Bash(mkdir -p D:/tmp/cagtest && find C:/Users/Administrator/.gradle/caches -name \"kotlinx-serialization-core-jvm-1.6.3.jar\" -o -name \"kotlinx-serialization-json-jvm-1.6.3.jar\" 2>/dev/null | head -2)",
       "Bash(javac -version)",
       "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.cag.*\")",
-      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.cag.EventPayloadSerializeTest.TaskCreated round-trips\" --info)"
+      "Bash(./gradlew :app:testDebugUnitTest --tests \"com.example.chat.infra.cag.EventPayloadSerializeTest.TaskCreated round-trips\" --info)",
+      "Bash(javap -public /c/Users/Administrator/.gradle/caches/modules-2/files-2.1/org.apache.poi/poi-scratchpad/5.2.5/fc600cf765a49d73935a6e48a5b84f4abcdd0518/poi-scratchpad-5.2.5.jar!/org/apache/poi/hwpf/usermodel/CharacterRun.class)",
+      "Bash(jar xf *)",
+      "Bash(javap -public org/apache/poi/hwpf/usermodel/CharacterRun.class)",
+      "Bash(./gradlew :app:dependencies --configuration debugRuntimeClasspath)",
+      "Bash(javap -p com/seapeak/docviewer/config/DocType.class)",
+      "Bash(ls H:/AndroidDocViewer-main/ 2>&1 | head -20)",
+      "Read(//h/AndroidDocViewer-main/**)"
     ]
   },
   "enabledMcpjsonServers": [

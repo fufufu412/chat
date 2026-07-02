@@ -129,43 +129,8 @@ class ToolArtifactManagerActivity : AppCompatActivity() {
     }
 
     private fun previewArtifact(item: ToolArtifactStore.ArtifactInfo) {
-        // 完整内容查看：用 loadDataWithBaseURL 加载 HTML 字符串，
-        // 避免 evaluateJavascript 的字符串转义问题和 file:// 协议限制
-        val dialog = android.app.Dialog(this, R.style.FilePreviewDialog)
-        dialog.setContentView(R.layout.dialog_file_preview)
-        val textFileName = dialog.findViewById<android.widget.TextView>(R.id.textPreviewFileName)
-        val btnClose = dialog.findViewById<android.widget.ImageButton>(R.id.btnClosePreview)
-        val webView = dialog.findViewById<android.webkit.WebView>(R.id.webViewPreview)
-        textFileName.text = item.name
-        btnClose.setOnClickListener { dialog.dismiss() }
-
-        webView.settings.javaScriptEnabled = true
-        webView.settings.builtInZoomControls = true
-        webView.settings.displayZoomControls = false
-
-        lifecycleScope.launch {
-            val content = withContext(Dispatchers.IO) {
-                runCatching { item.file.readText(Charsets.UTF_8) }.getOrElse { "读取失败：${it.message}" }
-            }
-            // HTML 转义 + 完整 HTML 字符串 + loadDataWithBaseURL 加载
-            val escaped = content
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-            val htmlContent = "<html><head><meta charset='utf-8'>" +
-                "<style>body{margin:0;padding:0;background:#fafafa;}" +
-                "pre{word-wrap:break-word;white-space:pre-wrap;font-family:monospace;" +
-                "font-size:13px;padding:16px;margin:0;color:#333;}</style></head>" +
-                "<body><pre>$escaped</pre></body></html>"
-            webView.loadDataWithBaseURL(null, htmlContent, "text/html", "utf-8", null)
-        }
-
-        dialog.window?.setDimAmount(0.85f)
-        dialog.show()
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        // 统一通过 FilePreviewRouter 走 AndroidDocViewer 渲染
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, item.file.absolutePath, item.name)
     }
 
     private fun deleteArtifact(item: ToolArtifactStore.ArtifactInfo) {

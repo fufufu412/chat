@@ -126,7 +126,9 @@ class SkillDetailActivity : AppCompatActivity() {
         val base = entry.content.ifBlank { "（无内容）" }
         val tail = buildToolsAppendix()
         val content = if (tail.isBlank()) base else "$base\n\n$tail"
-        showContentDialog("SKILL.md", content, isMarkdown = true)
+        // 通过 FilePreviewRouter 走 AndroidDocViewer 渲染 markdown
+        val tmpFile = com.example.chat.infra.file.FilePreviewRouter.writeTempFile(this, "SKILL.md", content)
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, tmpFile.absolutePath, "SKILL.md")
     }
 
     /**
@@ -172,50 +174,13 @@ class SkillDetailActivity : AppCompatActivity() {
     }
 
     /**
-     * 全屏显示内容（WebView 渲染 markdown 或代码）
+     * 全屏显示内容（已迁移到 FilePreviewRouter → AndroidDocViewer，保留空函数占位以避免破坏引用）
      */
+    @Deprecated("已迁移到 FilePreviewRouter,直接 previewFile 即可")
+    @Suppress("unused")
     private fun showContentDialog(fileName: String, content: String, isMarkdown: Boolean) {
-        val dialog = android.app.Dialog(this, R.style.FilePreviewDialog)
-        dialog.setContentView(R.layout.dialog_file_preview)
-        dialog.setCancelable(true)
-
-        val textFileName = dialog.findViewById<android.widget.TextView>(R.id.textPreviewFileName)
-        val btnClose = dialog.findViewById<android.widget.ImageButton>(R.id.btnClosePreview)
-        val btnRotate = dialog.findViewById<android.widget.ImageButton>(R.id.btnRotateScreen)
-        val webView = dialog.findViewById<android.webkit.WebView>(R.id.webViewPreview)
-
-        textFileName.text = fileName
-        btnClose.setOnClickListener { dialog.dismiss() }
-        btnRotate.visibility = View.GONE
-
-        var pageReady = false
-        var contentReady = false
-        val mode = if (isMarkdown) "md" else "code"
-
-        fun injectIfReady() {
-            if (!pageReady || !contentReady) return
-            val escaped = content
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            webView.evaluateJavascript("renderContent(\"$escaped\", \"$mode\")", null)
-        }
-
-        FilePreviewWebView.setup(webView) {
-            pageReady = true
-            injectIfReady()
-        }
-        contentReady = true
-        injectIfReady()
-
-        dialog.window?.setDimAmount(0.85f)
-        dialog.show()
-        dialog.window?.setLayout(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        val tmpFile = com.example.chat.infra.file.FilePreviewRouter.writeTempFile(this, fileName, content)
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, tmpFile.absolutePath, fileName)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

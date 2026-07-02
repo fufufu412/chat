@@ -99,52 +99,9 @@ class FolderFilesActivity : AppCompatActivity() {
     private fun showFilePreview(fileName: String) {
         val relativePath = "$folderName/$fileName"
         val content = agentSkillLoader.loadSkillResource(entry.skillDir, relativePath) ?: return
-        val isMarkdown = fileName.endsWith(".md")
-        showContentDialog(fileName, content, isMarkdown)
-    }
-
-    private fun showContentDialog(fileName: String, content: String, isMarkdown: Boolean) {
-        val dialog = Dialog(this, R.style.FilePreviewDialog)
-        dialog.setContentView(R.layout.dialog_file_preview)
-        dialog.setCancelable(true)
-
-        val textFileName = dialog.findViewById<TextView>(R.id.textPreviewFileName)
-        val btnClose = dialog.findViewById<ImageButton>(R.id.btnClosePreview)
-        val btnRotate = dialog.findViewById<ImageButton>(R.id.btnRotateScreen)
-        val webView = dialog.findViewById<WebView>(R.id.webViewPreview)
-
-        textFileName.text = fileName
-        btnClose.setOnClickListener { dialog.dismiss() }
-        btnRotate.visibility = View.GONE
-
-        var pageReady = false
-        var contentReady = false
-        val mode = if (isMarkdown) "md" else "code"
-
-        fun injectIfReady() {
-            if (!pageReady || !contentReady) return
-            val escaped = content
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            webView.evaluateJavascript("renderContent(\"$escaped\", \"$mode\")", null)
-        }
-
-        FilePreviewWebView.setup(webView) {
-            pageReady = true
-            injectIfReady()
-        }
-        contentReady = true
-        injectIfReady()
-
-        dialog.window?.setDimAmount(0.85f)
-        dialog.show()
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        // 把内存内容写到临时文件,通过 FilePreviewRouter 走 AndroidDocViewer 渲染
+        val tmpFile = com.example.chat.infra.file.FilePreviewRouter.writeTempFile(this, fileName, content)
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, tmpFile.absolutePath, fileName)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

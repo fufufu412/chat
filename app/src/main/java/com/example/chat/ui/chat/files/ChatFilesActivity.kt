@@ -215,21 +215,13 @@ class ChatFilesActivity : AppCompatActivity() {
         val file = File(item.path)
         if (!file.exists()) return
 
-        val dialog = Dialog(this, R.style.FilePreviewDialog)
-        dialog.setContentView(R.layout.dialog_file_preview)
-        dialog.setCancelable(true)
-
-        val textFileName = dialog.findViewById<TextView>(R.id.textPreviewFileName)
-        val btnClose = dialog.findViewById<ImageButton>(R.id.btnClosePreview)
-        val btnRotate = dialog.findViewById<ImageButton>(R.id.btnRotateScreen)
-        val webView = dialog.findViewById<WebView>(R.id.webViewPreview)
-
-        textFileName.text = item.displayName
-        btnClose.setOnClickListener { dialog.dismiss() }
-        btnRotate.visibility = View.GONE
-
         // HTML / HTM 文件：复用 mcpapps config 层（安全 / 性能 / CSP），跳过 preview.html 中转
         if (item.name.substringAfterLast('.', "").lowercase() in HTML_FILE_TYPES) {
+            // 仍然用本地 Dialog 渲染 HTML（特殊安全/性能优化）
+            val dialog = Dialog(this, R.style.FilePreviewDialog)
+            dialog.setContentView(R.layout.dialog_file_preview)
+            dialog.setCancelable(true)
+            val webView = dialog.findViewById<WebView>(R.id.webViewPreview)
             HtmlPreviewHelper.show(this, webView, item.path, item.displayName)
             dialog.window?.setDimAmount(0.85f)
             dialog.show()
@@ -240,42 +232,8 @@ class ChatFilesActivity : AppCompatActivity() {
             return
         }
 
-        var pageReady = false
-        var parsedContent: String? = null
-
-        fun injectIfReady() {
-            val text = parsedContent ?: return
-            if (!pageReady) return
-            val escaped = text
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            val ext = item.name.substringAfterLast('.', "").lowercase()
-            webView.evaluateJavascript("renderContent(\"$escaped\", \"$ext\")", null)
-        }
-
-        FilePreviewWebView.setup(webView) {
-            pageReady = true
-            injectIfReady()
-        }
-
-        lifecycleScope.launch {
-            parsedContent = try {
-                file.readText(Charsets.UTF_8)
-            } catch (e: Exception) {
-                "文件解析失败：${e.message}"
-            }
-            injectIfReady()
-        }
-
-        dialog.window?.setDimAmount(0.85f)
-        dialog.show()
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        // 其他格式：统一通过 FilePreviewRouter 走 AndroidDocViewer
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, item.path, item.displayName)
     }
 
     private fun forwardFile(item: ChatFileInfo) {

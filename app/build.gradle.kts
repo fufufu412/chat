@@ -200,6 +200,7 @@ dependencies {
         exclude(group = "org.bouncycastle", module = "bcutil-jdk15to18")
     }
     implementation(libs.android.pdf.viewer)
+    implementation(libs.android.doc.viewer)
     implementation(libs.poi.ooxml)
     implementation(libs.poi.scratchpad)
     coreLibraryDesugaring(libs.desugar.jdk.libs)

@@ -349,4 +349,21 @@
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:backgroundDimEnabled">false</item>
     </style>
+
+    <!-- ============================================
+         AndroidDocViewer 库 DocViewerActivity 的莫兰迪主题
+         通过 manifest 的 tools:replace="android:theme" 应用此主题
+         (不能同名覆盖 Theme.AppCompat.Light.NoActionBar,否则会形成 parent 自指)
+         ============================================ -->
+    <style name="Theme.Chat.DocViewer" parent="Theme.AppCompat.Light.NoActionBar">
+        <!-- 莫兰迪米色背景,与项目 FilePreviewDialog 顶部栏一致 -->
+        <item name="android:windowBackground">@color/morandi_bg</item>
+        <item name="android:statusBarColor">@color/morandi_bg</item>
+        <item name="android:navigationBarColor">@color/morandi_bg</item>
+        <!-- 浅色背景 → 状态栏文字使用深色 (windowLightStatusBar=true) -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <!-- Toolbar 文字与图标颜色由 DocPageConfig 运行时覆盖 -->
+        <item name="android:textColorPrimary">@color/morandi_text_primary</item>
+    </style>
 </resources>
