@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import androidx.core.net.toUri
 
 /**
  * createFile 工具的结构化返回结果
@@ -144,7 +145,7 @@ class FileTool(private val context: Context) {
         // 2) 扩展名白名单（与 readFile/FileParser 对齐，避免「写得进读不出」）
         val ext = sanitized.substringAfterLast('.', "").lowercase()
         if (ext.isEmpty() || !FileParser.isSupported(ext)) {
-            return@withContext CreateFileResult.failure("错误：不支持的文件类型 - ${if (ext.isEmpty()) "无扩展名" else ext}")
+            return@withContext CreateFileResult.failure("错误：不支持的文件类型 - ${ext.ifEmpty { "无扩展名" }}")
         }
 
         // 3) 大小校验：UTF-8 单字符最多 4 字节，先走快速通道避免编码
@@ -388,7 +389,7 @@ class FileTool(private val context: Context) {
     private fun resolveContentUri(path: String): Uri? {
         // 匹配 /external/<collection>/<id> 模式，这是 content://media 的 URI 路径部分
         if (path.startsWith("/external/")) {
-            val uri = Uri.parse("content://media$path")
+            val uri = "content://media$path".toUri()
             // 快速验证：尝试通过 ContentResolver 获取 type
             val mimeType = try {
                 context.contentResolver.getType(uri)
