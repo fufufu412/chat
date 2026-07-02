@@ -78,6 +78,30 @@ class FileTool(private val context: Context) {
 
         // 文件名白名单：字母数字、中文、点号、下划线、短横线、空格
         private val FILENAME_WHITELIST = Regex("[^A-Za-z0-9._\\-\\u4e00-\\u9fa5 ]")
+
+        /**
+         * readFile 支持的文本/配置文件扩展名。
+         *
+         * 与 [com.example.chat.infra.file.FileParser.TEXT_TYPES] 对齐（避免 createFile 与
+         * readFile 对「哪些是文本」的定义不一致），并补充用户场景中常见的配置/数据/脚本格式：
+         * - 数据/结构化文本：json / csv / tsv / xml / yaml / yml
+         * - 配置：properties / ini / conf
+         * - 日志/脚本/查询：log / sh / sql
+         * - 样式/标记：css
+         *
+         * 二进制格式（pdf / docx / xlsx / pptx / 图片等）仍不在此列，由 OfficeFileParser / PdfFileParser 单独处理。
+         */
+        val READABLE_TEXT_EXTS: Set<String> = setOf(
+            // 通用文本 / 文档
+            "txt", "text", "md", "markdown", "log",
+            // 标记 / 样式
+            "html", "htm", "xml", "css",
+            // 数据 / 配置
+            "json", "csv", "tsv", "yaml", "yml", "properties", "ini", "conf",
+            // 代码 / 脚本 / 查询
+            "kt", "kts", "java", "py", "js", "mjs", "ts", "tsx", "jsx",
+            "c", "cpp", "h", "hpp", "go", "rs", "swift", "sh", "sql"
+        )
     }
 
     @EntryPoint
@@ -254,7 +278,12 @@ class FileTool(private val context: Context) {
     @ToolMethod(
         name = "readFile",
         title = "读取文件",
-        description = """读取并解析本地文件内容。支持 txt/md/html/kt/java/py/js/ts/c/cpp/go/rs/swift 等文本和代码文件格式，不支持结构化文件（如 json/csv/xml/pdf/docx/xlsx/pptx）。
+        description = """读取并解析本地文件内容。支持纯文本、配置、数据与代码文件，包括：
+- 通用文本/文档：txt、md、log、html、css、xml
+- 数据/配置：json、csv、tsv、yaml、yml、properties、ini、conf
+- 代码/脚本/查询：kt、java、py、js、ts、jsx、tsx、c、cpp、h、hpp、go、rs、swift、sh、sql
+
+二进制格式（pdf / docx / xlsx / pptx / 图片等）不支持读取。
 
 大文件读取建议：使用 startLine / endLine / maxLines 参数分块读取，避免单次返回吃光上下文窗口。
 例如 10000 行的日志文件：readFile(path, startLine=1, maxLines=500) 先读头 500 行，
@@ -320,13 +349,7 @@ class FileTool(private val context: Context) {
         }
 
         val ext = file.extension.lowercase()
-        // 仅允许文本和代码文件，不支持结构化文件（json/csv/xml/pdf/docx/xlsx/pptx）
-        val textTypes = setOf(
-            "txt", "text", "md", "markdown", "html", "htm",
-            "kt", "kts", "java", "py", "js", "mjs", "ts", "tsx",
-            "c", "cpp", "h", "hpp", "go", "rs", "swift"
-        )
-        if (ext !in textTypes) {
+        if (ext !in READABLE_TEXT_EXTS) {
             return@withContext "错误：readFile 仅支持文本和代码文件，不支持 $ext 格式"
         }
 
@@ -386,12 +409,7 @@ class FileTool(private val context: Context) {
         // 从 ContentResolver 获取 MIME type 和 displayName 以推断扩展名
         val mimeType = context.contentResolver.getType(contentUri) ?: "application/octet-stream"
         val ext = mimeToExt(mimeType)
-        val textTypes = setOf(
-            "txt", "text", "md", "markdown", "html", "htm",
-            "kt", "kts", "java", "py", "js", "mjs", "ts", "tsx",
-            "c", "cpp", "h", "hpp", "go", "rs", "swift"
-        )
-        if (ext !in textTypes) {
+        if (ext !in READABLE_TEXT_EXTS) {
             return@withContext "错误：readFile 仅支持文本和代码文件，不支持 $ext 格式（MIME: $mimeType）"
         }
         try {
@@ -423,9 +441,15 @@ class FileTool(private val context: Context) {
     private fun mimeToExt(mime: String): String = when {
         mime.contains("text/plain") -> "txt"
         mime.contains("text/markdown") || mime.contains("text/x-markdown") -> "md"
+        mime.contains("text/html") -> "html"
+        mime.contains("text/css") -> "css"
+        mime.contains("text/xml") || mime.contains("application/xml") -> "xml"
+        mime.contains("text/csv") || mime.contains("application/csv") -> "csv"
+        mime.contains("text/yaml") || mime.contains("application/yaml") || mime.contains("application/x-yaml") -> "yaml"
+        mime.contains("text/x-shellscript") || mime.contains("application/x-sh") || mime.contains("text/x-sh") -> "sh"
+        mime.contains("application/sql") -> "sql"
         mime.contains("json") -> "json"
         mime.contains("csv") -> "csv"
-        mime.contains("html") -> "html"
         mime.contains("pdf") -> "pdf"
         mime.contains("wordprocessingml") || mime.contains("msword") -> "docx"
         mime.contains("spreadsheetml") || mime.contains("excel") -> "xlsx"

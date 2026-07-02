@@ -221,4 +221,37 @@ class FileToolSanitizeTest {
         // 下游 filesRoot 白名单会兜底,但这里多一道防御
         assertNull(tool.resolveLocalFile("files://scripts-output/../etc/passwd"))
     }
+
+    // ===== READABLE_TEXT_EXTS 覆盖性 =====
+
+    @Test
+    fun `readable text exts include all user-listed extensions`() {
+        val expected = setOf(
+            // 通用文本 / 文档
+            "txt", "md", "log",
+            // 标记 / 样式
+            "html", "css", "xml",
+            // 数据 / 配置
+            "json", "csv", "tsv", "yaml", "yml", "properties", "ini", "conf",
+            // 代码 / 脚本 / 查询
+            "kt", "java", "py", "js", "ts", "sh", "sql"
+        )
+        val missing = expected - FileTool.READABLE_TEXT_EXTS
+        assertTrue("应支持用户列出的全部扩展名，缺失: $missing", missing.isEmpty())
+    }
+
+    @Test
+    fun `readable text exts exclude binary formats`() {
+        val binary = setOf("pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt")
+        val unexpected = binary intersect FileTool.READABLE_TEXT_EXTS
+        assertTrue("二进制格式不应在文本白名单内，意外命中: $unexpected", unexpected.isEmpty())
+    }
+
+    @Test
+    fun `readable text exts is lowercase only`() {
+        // 防御：上层 ext.lowercase() 已处理大小写，但常量本身应保持一致风格
+        FileTool.READABLE_TEXT_EXTS.forEach {
+            assertEquals("白名单条目必须小写: $it", it, it.lowercase())
+        }
+    }
 }
