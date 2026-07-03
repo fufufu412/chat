@@ -105,6 +105,7 @@ class MCPAppMessageViewHolder(
     private var currentWebViewId: String? = null  // 用于骨架屏淡出后通知 Renderer 补发 tool 通知
     private var isBound = false  // 防止回收后脏回调修改视图状态
     private var isCreatingWebView = false  // 防止并发创建 WebView
+    private var isWaitingFullscreenRestore = false  // WebView 在全屏中，等待 onWebViewRestored 还原
     private var skeletonTimeoutRunnable: Handler? = null  // 骨架框超时机制
 
     fun bind(
@@ -147,6 +148,7 @@ class MCPAppMessageViewHolder(
             val serverId = message.mcpAppServerId
             if (!uiUri.isNullOrBlank() && !serverId.isNullOrBlank() && mcpAppsRenderer != null) {
                 binding.btnFullscreen.setOnClickListener {
+                    isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
                     val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
                     MCPAppFullscreenDialog.show(
                         context = binding.root.context,
@@ -157,7 +159,8 @@ class MCPAppMessageViewHolder(
                         mcpAppsRenderer = mcpAppsRenderer,
                         originalContainer = binding.webViewContainer,
                         activity = binding.root.context.findActivity(),
-                        onWebViewDetached = { wv -> onWebViewRestored(wv) }
+                        onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                        onFullscreenExited = { isWaitingFullscreenRestore = false }
                     )
                 }
             }
@@ -248,6 +251,7 @@ class MCPAppMessageViewHolder(
             binding.expiredOverlay.visibility = View.GONE
             // 仍然设置全屏按钮点击事件（用户可能想重新打开）
             binding.btnFullscreen.setOnClickListener {
+                isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
                 val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
                 MCPAppFullscreenDialog.show(
                     context = binding.root.context,
@@ -258,7 +262,8 @@ class MCPAppMessageViewHolder(
                     mcpAppsRenderer = mcpAppsRenderer,
                     originalContainer = binding.webViewContainer,
                     activity = binding.root.context.findActivity(),
-                    onWebViewDetached = { wv -> onWebViewRestored(wv) }
+                    onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                    onFullscreenExited = { isWaitingFullscreenRestore = false }
                 )
             }
             return
@@ -283,6 +288,7 @@ class MCPAppMessageViewHolder(
                 SplitViewEngine.getInstance().restoreFromSplit(message.id)
             }
             binding.btnFullscreen.setOnClickListener {
+                isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
                 val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
                 MCPAppFullscreenDialog.show(
                     context = binding.root.context,
@@ -293,7 +299,8 @@ class MCPAppMessageViewHolder(
                     mcpAppsRenderer = mcpAppsRenderer,
                     originalContainer = binding.webViewContainer,
                     activity = binding.root.context.findActivity(),
-                    onWebViewDetached = { wv -> onWebViewRestored(wv) }
+                    onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                    onFullscreenExited = { isWaitingFullscreenRestore = false }
                 )
             }
             return
@@ -304,6 +311,7 @@ class MCPAppMessageViewHolder(
 
         // 全屏按钮 - 在所有情况下都设置（包括 TTL 过期）
         binding.btnFullscreen.setOnClickListener {
+            isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
             // 打开全屏对话框，传递 WebView 容器以复用
             val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
             MCPAppFullscreenDialog.show(
@@ -315,7 +323,8 @@ class MCPAppMessageViewHolder(
                 mcpAppsRenderer = mcpAppsRenderer,
                 originalContainer = binding.webViewContainer,
                 activity = binding.root.context.findActivity(),
-                onWebViewDetached = { wv -> onWebViewRestored(wv) }
+                onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                onFullscreenExited = { isWaitingFullscreenRestore = false }
             )
         }
 
@@ -497,6 +506,47 @@ class MCPAppMessageViewHolder(
         // 2. ViewHolder 持有 WebView 引用但不在容器中（unbind 后又 bind 同一消息）
         webView?.let { wv ->
             if (wv.parent == null) {
+                // 关键守卫：WebView 正在全屏中，等待 onWebViewRestored 还原
+                // 此时 WebView 带有全屏 CSS 样式（position:fixed, inset:0 等），
+                // 不能直接显示在嵌入容器中，否则会白屏/布局错乱
+                if (isWaitingFullscreenRestore) {
+                    android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: WebView is in fullscreen, waiting for onWebViewRestored, instanceId=$instanceId")
+                    // 显示骨架屏占位，等 onWebViewRestored 处理还原
+                    binding.skeletonContainer.visibility = View.VISIBLE
+                    binding.skeletonContainer.alpha = 1f
+                    startSkeletonAnimation()
+                    scheduleSkeletonTimeout()
+                    binding.webViewContainer.visibility = View.GONE
+                    return
+                }
+
+                // WebView 不在全屏中，正常重新附加
+                // 执行全屏 CSS 重置（防止 WebView 从全屏退出后仍带有全屏样式）
+                wv.evaluateJavascript("""
+                    (function() {
+                        var html = document.documentElement;
+                        html.style.height = '';
+                        html.style.width = '';
+                        html.style.overflow = '';
+                        html.style.backgroundColor = '';
+                        var body = document.body;
+                        body.style.position = '';
+                        body.style.inset = '';
+                        body.style.width = '';
+                        body.style.height = '';
+                        body.style.margin = '';
+                        body.style.padding = '';
+                        body.style.overflow = '';
+                        body.style.backgroundColor = '';
+                        void document.body.offsetHeight;
+                    })();
+                """.trimIndent(), null)
+                // 重置缩放
+                wv.setInitialScale(100)
+                wv.scaleX = 1f
+                wv.scaleY = 1f
+                wv.requestLayout()
+
                 android.util.Log.d("MCPAppMessageViewHolder", "Reattaching own WebView to container, instanceId=$instanceId")
                 binding.webViewContainer.removeAllViews()
                 binding.webViewContainer.addView(wv)
@@ -546,6 +596,19 @@ class MCPAppMessageViewHolder(
         mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { existingInfo ->
             val existingWv = existingInfo.webView
             val isInAnotherContainer = existingWv.parent != null
+
+            // 关键守卫：WebView 正在全屏中，等待 onWebViewRestored 还原
+            // 不能从全屏容器偷走 WebView，否则全屏对话框内容消失 + 嵌入模式显示全屏样式
+            if (isWaitingFullscreenRestore) {
+                android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: WebView is in fullscreen, waiting for onWebViewRestored, instanceId=$instanceId")
+                binding.skeletonContainer.visibility = View.VISIBLE
+                binding.skeletonContainer.alpha = 1f
+                startSkeletonAnimation()
+                scheduleSkeletonTimeout()
+                binding.webViewContainer.visibility = View.GONE
+                return
+            }
+
             if (isInAnotherContainer) {
                 val oldParent = existingWv.parent as FrameLayout
                 oldParent.removeView(existingWv)
@@ -1001,6 +1064,9 @@ class MCPAppMessageViewHolder(
     fun destroy() {
         isBound = false
         isCreatingWebView = false
+        // 关键：不要清除 isWaitingFullscreenRestore！
+        // WebView 可能还在全屏中，等待 onWebViewRestored 还原
+        // 如果清除，bind() 会从全屏容器偷走 WebView
         stopSkeletonAnimation()
         cancelSkeletonTimeout()
         // 只从容器移除，不销毁 WebView
@@ -1019,6 +1085,7 @@ class MCPAppMessageViewHolder(
      * 由 SplitViewEngine 调用
      */
     fun onWebViewRestored(restoredWebView: WebView) {
+        isWaitingFullscreenRestore = false  // 清除全屏等待标志，WebView 正在还原
         webView = restoredWebView
         // 分屏还原时自动展开卡片（分屏进入时卡片被自动折叠了）
         val restoreCollapseKey = "collapsed_${currentMessageId}"

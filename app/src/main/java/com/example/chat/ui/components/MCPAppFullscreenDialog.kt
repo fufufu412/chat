@@ -48,7 +48,8 @@ class MCPAppFullscreenDialog(
     private val originalContainer: FrameLayout? = null,
     private val activity: Activity? = null,
     private val onShowAnimationEnd: (() -> Unit)? = null,
-    private val onWebViewDetached: ((WebView) -> Unit)? = null
+    private val onWebViewDetached: ((WebView) -> Unit)? = null,
+    private val onFullscreenExited: (() -> Unit)? = null
 ) : Dialog(context, android.R.style.Theme_Material_Light_NoActionBar) {
 
     private var webViewContainer: FrameLayout? = null
@@ -747,10 +748,15 @@ class MCPAppFullscreenDialog(
                         headerView = null
                         super.dismiss()
 
-                        // Dialog 关闭后，通知 ViewHolder 还原 WebView
-                        // 走和悬浮窗还原一样的完整流程：骨架屏 → JS 重置 → 稳定检测 → 淡入
+                        // Dialog 关闭后，通知 ViewHolder
                         if (detachedWebView != null) {
+                            // MovedFromActive 路径：WebView 需要还原到卡片容器
+                            // 走完整流程：骨架屏 → JS 重置 → 稳定检测 → 淡入
                             onWebViewDetached?.invoke(detachedWebView)
+                        } else {
+                            // Standalone 路径：全屏 WebView 已销毁，通知 ViewHolder 清除全屏等待标志
+                            // 这样 bind() 可以正常处理卡片中可能存在的原始 WebView
+                            onFullscreenExited?.invoke()
                         }
                     }
                     .start()
@@ -765,6 +771,8 @@ class MCPAppFullscreenDialog(
 
             if (detachedWebView != null) {
                 onWebViewDetached?.invoke(detachedWebView)
+            } else {
+                onFullscreenExited?.invoke()
             }
         }
     }
@@ -782,7 +790,8 @@ class MCPAppFullscreenDialog(
             originalContainer: FrameLayout? = null,
             activity: Activity? = null,
             onShowAnimationEnd: (() -> Unit)? = null,
-            onWebViewDetached: ((WebView) -> Unit)? = null
+            onWebViewDetached: ((WebView) -> Unit)? = null,
+            onFullscreenExited: (() -> Unit)? = null
         ): MCPAppFullscreenDialog {
             return MCPAppFullscreenDialog(
                 context = context,
@@ -794,7 +803,8 @@ class MCPAppFullscreenDialog(
                 originalContainer = originalContainer,
                 activity = activity,
                 onShowAnimationEnd = onShowAnimationEnd,
-                onWebViewDetached = onWebViewDetached
+                onWebViewDetached = onWebViewDetached,
+                onFullscreenExited = onFullscreenExited
             ).apply { show() }
         }
     }
