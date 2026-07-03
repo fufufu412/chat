@@ -1056,11 +1056,30 @@ class MCPAppMessageViewHolder(
         restoredWebView.scaleX = 1f
         restoredWebView.scaleY = 1f
         restoredWebView.requestLayout()
-        // 统一执行 JS 重置（CSS + viewport + 强制重排）
+        // 精确清除全屏注入的内联样式（不使用 style.cssText = '' 核弹级清除）
+        // 全屏进入时 applyFullscreenLayoutWithAnimation 注入的属性：
+        //   html: height, width, overflow, backgroundColor
+        //   body: position, inset, width, height, margin, padding, overflow, backgroundColor
+        // 逐个清除，保留原始页面可能设置的其他内联样式，避免页面白屏
         restoredWebView.evaluateJavascript("""
             (function() {
-                document.documentElement.style.cssText = '';
-                document.body.style.cssText = '';
+                // html 元素：只清除全屏注入的属性
+                var html = document.documentElement;
+                html.style.height = '';
+                html.style.width = '';
+                html.style.overflow = '';
+                html.style.backgroundColor = '';
+                // body 元素：只清除全屏注入的属性
+                var body = document.body;
+                body.style.position = '';
+                body.style.inset = '';
+                body.style.width = '';
+                body.style.height = '';
+                body.style.margin = '';
+                body.style.padding = '';
+                body.style.overflow = '';
+                body.style.backgroundColor = '';
+                // 重置滚动位置
                 window.scrollTo(0, 0);
                 var viewport = document.querySelector('meta[name=viewport]');
                 if (viewport) {
@@ -1073,16 +1092,20 @@ class MCPAppMessageViewHolder(
         // 等布局真正稳定后再淡出骨架屏
         // 稳定条件：WebView 高度 + 容器 Y 坐标（center_vertical gravity 下高度变化会导致 Y 变化）
         // 连续 3 次检测（间隔 50ms）都相同才认为稳定
+        // 超时兜底：2 秒后强制淡入，防止布局持续抖动导致永远白屏
+        var stableCheckDone = false
         val stableChecker = object : Runnable {
             var lastWebViewHeight = -1
             var lastContainerY = Int.MIN_VALUE
             var stableCount = 0
             override fun run() {
+                if (stableCheckDone) return
                 val h = restoredWebView.height
                 val y = binding.webViewContainer.y.toInt()
                 if (h == lastWebViewHeight && y == lastContainerY && h > 0) {
                     stableCount++
                     if (stableCount >= 3) {
+                        stableCheckDone = true
                         // 稳定检测完成，恢复高度调整（同时重置高度状态）
                         currentRenderer?.resumeHeightAdjust(restoredWebView)
                         crossfadeToWebView(fadeInAfterSkeleton = true)
@@ -1098,6 +1121,16 @@ class MCPAppMessageViewHolder(
         }
         // 延迟 150ms 后开始检测，让 JS 重置 + 首次布局重排有时间执行
         restoredWebView.postDelayed(stableChecker, 150)
+        // 超时兜底：2 秒后如果稳定检测仍未通过，强制淡入
+        // 防止布局持续抖动导致 WebView 永远 alpha=0（白屏）
+        restoredWebView.postDelayed({
+            if (!stableCheckDone) {
+                stableCheckDone = true
+                android.util.Log.w("MCPAppMessageViewHolder", "Stability check timeout, forcing crossfade")
+                currentRenderer?.resumeHeightAdjust(restoredWebView)
+                crossfadeToWebView(fadeInAfterSkeleton = true)
+            }
+        }, 2000)
         android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window, waiting for layout stability")
     }
 
