@@ -667,7 +667,8 @@ class MCPAppMessageViewHolder(
             onPageFinished = {
                 cancelSkeletonTimeout()
                 crossfadeToWebView()
-            }
+            },
+            instanceId = instanceId  // 使用 message.id 作为 instanceId，确保全屏时能正确查找
         )
         webView = info.webView
         currentWebViewId = info.id
@@ -710,6 +711,7 @@ class MCPAppMessageViewHolder(
                 cancelSkeletonTimeout()
                 crossfadeToWebView()
             },
+            instanceId = instanceId  // 使用 message.id 作为 instanceId，确保全屏时能正确查找
         )
         webView = info.webView
         currentWebViewId = info.id
