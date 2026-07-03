@@ -8,6 +8,7 @@ import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.local.LocalMCPServer
+import com.google.gson.JsonObject
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.cli.core.ToolResult
@@ -96,16 +97,18 @@ class ToolExecutor @Inject constructor(
                         is ToolResult.PendingAuthorization -> Triple("需要授权: ${result.operation.name}", empty, empty)
                     }
                     val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
-                    // 从注解元数据查询该方法是否声明了 MCP App UI 资源
-                    // mcpAppUri 决定是否触发 UI，serverId 始终表示"工具来自哪个 Server"
-                    val mcpAppUri = GeneratedToolRegistryBridge.mcpAppUri[toolName]
+                    // mcpAppUri 优先级：ToolStructuredResult.extra.mcpAppUri > @ToolMethod 注解元数据
+                    // 脚本型 skill 无 Kotlin 类可挂注解，通过 SKILL.md frontmatter 声明 + extra 透传；
+                    // Kotlin 工具（ScheduleTool 等）继续走注解路径；二者并存不冲突。
+                    val fromExtra = extra["mcpAppUri"] as? String
+                    val mcpAppUri = fromExtra ?: GeneratedToolRegistryBridge.mcpAppUri[toolName]
                     ToolExecuteResult(
                         text = text,
                         isError = hasError,
                         structured = structured,
                         extra = extra,
                         serverId = LocalMCPServer.SERVER_ID,  // 本地工具始终来自 local server
-                        mcpAppUri = mcpAppUri                 // 是否触发 UI 由注解决定
+                        mcpAppUri = mcpAppUri                 // 优先级：extra > 注解
                     )
                 } ?: ToolExecuteResult(
                     "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
@@ -134,9 +137,11 @@ class ToolExecutor @Inject constructor(
                 "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
                 isError = true
             )
-            // 从工具元数据查询是否声明了 MCP App UI 资源（_meta.ui.resourceUri）
-            // 与 executeLocal 保持一致：mcpAppUri 决定是否触发 UI，serverId 始终表示"工具来自哪个 Server"
-            val mcpAppUri = mcpManager.getToolByName(toolName)?.meta?.ui?.resourceUri
+            // mcpAppUri 优先级：invokeResult.result.uiResource（运行时声明）> tool meta.ui.resourceUri（注解声明）
+            // 与 executeLocal 保持一致的优先级策略：runtime > static。
+            val staticMeta = mcpManager.getToolByName(toolName)?.meta?.ui?.resourceUri
+            val runtimeFromResult = (result.result as? JsonObject)?.get("uiResource")?.takeIf { it.isJsonPrimitive }?.asString
+            val mcpAppUri = runtimeFromResult ?: staticMeta
             Log.d(TAG, "executeMcp[$toolName] success=${result.success}, result=${result.result?.toString()?.take(500)}, error=${result.error}")
             if (result.success) {
                 val hasContent = result.result != null

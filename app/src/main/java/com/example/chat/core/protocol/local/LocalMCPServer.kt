@@ -142,6 +142,7 @@ class LocalMCPServer @Inject constructor(
     private fun buildSuccessResult(value: Any?): com.example.chat.core.protocol.InvokeResult {
         val content = JsonArray()
         val result = JsonObject()
+        var runtimeUiResource: String? = null
         when (value) {
             is ToolStructuredResult -> {
                 content.add(JsonObject().apply {
@@ -154,6 +155,8 @@ class LocalMCPServer @Inject constructor(
                         result.add("structuredContent", structuredObj)
                     }
                 }
+                // 透传运行时声明的 MCP App UI 资源（脚本型 skill 走 SKILL.md frontmatter 而非注解）
+                runtimeUiResource = value.extra["mcpAppUri"] as? String
             }
             null -> {
                 content.add(JsonObject().apply {
@@ -169,6 +172,11 @@ class LocalMCPServer @Inject constructor(
             }
         }
         result.add("content", content)
+        if (runtimeUiResource != null) {
+            // 顶层字段，非 MCP 标准，HTML / ToolExecutor 消费。
+            // 远端 MCP server 不应回传此字段，但本类 buildSuccessResult 同时服务 UI 渲染链路。
+            result.addProperty("uiResource", runtimeUiResource)
+        }
         return com.example.chat.core.protocol.InvokeResult(
             success = true,
             result = result,

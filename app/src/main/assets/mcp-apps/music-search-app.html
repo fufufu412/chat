@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!--
+  music-search-app.html — 音乐搜索 MCP App 交互面板
+
+  形态 A (验证最小变更)：
+  - 不新增任何本地 tool class，纯靠 HTML 内 window.MCPApps.callTool("executeScript", ...)
+  - 用户关键词经引号包裹后传给 Python 脚本
+  - 脚本返回 markdown 文本，HTML 用正则解 [title](url) 列表
+
+  后续优化（不在本轮）：
+  - 让 music_search.py 默认 --json，HTML 解析结构化 JSON
+  - 结果卡片的"打开播放"按钮通过 callTool("execute", ...) 委派 ShellTool
+-->
+<head>
+    <meta charset="UTF-8">
+    <title>音乐搜索</title>
+
+    <!-- 莫兰迪像素风通用样式（自动内联） -->
+    <style data-mcp-include="mcp-components/morandi-pixel.css"></style>
+
+    <!-- 本页面专属 -->
+    <style>
+        body {
+            font-family: var(--mp-font-body);
+            background: var(--mp-bg);
+            background-image:
+                radial-gradient(circle at 1px 1px, var(--mp-text-faint) 1px, transparent 0);
+            background-size: 16px 16px;
+            background-attachment: fixed;
+            color: var(--mp-text);
+            font-size: 14px;
+            line-height: 1.5;
+            padding: 16px;
+            min-height: 100vh;
+            image-rendering: pixelated;
+        }
+    </style>
+</head>
+<body>
+    <!-- 标题栏 -->
+    <div class="mp-titlebar">
+        <div class="mp-titlebar-icon">🎵</div>
+        <h1>音乐搜索</h1>
+        <div class="mp-titlebar-count" id="countBadge">0</div>
+    </div>
+
+    <div id="status" class="mp-status">输入歌名，回车搜索</div>
+
+    <!-- 搜索框 -->
+    <div class="mp-field">
+        <label>歌曲名</label>
+        <div style="display: flex; gap: 8px;">
+            <input id="query" type="text" placeholder="例如：晴天、周杰伦" maxlength="50" style="flex: 1;">
+            <button class="mp-btn mp-btn-primary" id="searchBtn">搜索</button>
+        </div>
+    </div>
+
+    <!-- 结果列表 -->
+    <div id="list"></div>
+
+    <!-- 通用组件库（自动内联） -->
+    <script data-mcp-include="mcp-components/mcp-components.js"></script>
+
+    <script>
+    (function() {
+        'use strict';
+
+        if (!window.MCPApps) {
+            document.getElementById('status').textContent = 'SDK 未就绪';
+            document.getElementById('status').classList.add('mp-status-error');
+            document.getElementById('searchBtn').disabled = true;
+            return;
+        }
+
+        const { callTool } = window.MCPApps;
+
+        // ─── DOM 引用 ───
+        const statusEl = document.getElementById('status');
+        const listEl = document.getElementById('list');
+        const queryInput = document.getElementById('query');
+        const searchBtn = document.getElementById('searchBtn');
+        const countBadge = document.getElementById('countBadge');
+
+        // ─── 工具函数 ───
+        function escapeHtml(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+                ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
+        function setStatus(msg, isError) {
+            statusEl.textContent = msg || '';
+            statusEl.classList.toggle('mp-status-error', !!isError);
+        }
+
+        function setLoading(loading) {
+            searchBtn.disabled = !!loading;
+            queryInput.disabled = !!loading;
+            searchBtn.textContent = loading ? '搜索中…' : '搜索';
+        }
+
+        // 从 music_search.py 的 markdown 输出里解出 [title - artist](url) 项
+        // 输出形如:
+        //   「<query>」搜索结果（共 N 条）：
+        //
+        //   1. [歌名 - 歌手](url)
+        //   2. [歌名](url)
+        function parseMarkdownResults(text) {
+            if (!text) return { query: '', items: [] };
+            // 提取查询词 「...」
+            const queryMatch = text.match(/「([^」]+)」/);
+            const query = queryMatch ? queryMatch[1] : '';
+            // 提取所有 [label](url)；label 中允许含 " - " 分隔符
+            const re = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+            const items = [];
+            let m;
+            while ((m = re.exec(text)) !== null) {
+                const label = m[1].trim();
+                const url = m[2];
+                const sepMatch = label.match(/^(.+?)\s*[-–—]\s*(.+)$/);
+                const title = sepMatch ? sepMatch[1].trim() : label;
+                const artist = sepMatch ? sepMatch[2].trim() : '';
+                items.push({ title, artist, url });
+            }
+            return { query, items };
+        }
+
+        function renderResults({ query, items }) {
+            countBadge.textContent = String(items.length);
+            if (items.length === 0) {
+                listEl.innerHTML =
+                    '<div class="mp-empty">' +
+                        '<div class="mp-empty-icon">🎶</div>' +
+                        '<div class="mp-empty-title">未找到结果</div>' +
+                        '<div class="mp-empty-sub">' + escapeHtml(query ? '「' + query + '」无匹配歌曲，换个关键词试试' : '请输入关键词') + '</div>' +
+                    '</div>';
+                return;
+            }
+            listEl.innerHTML = items.map(function(r, idx) {
+                return (
+                    '<div class="mp-card">' +
+                        '<div class="mp-card-title">' + (idx + 1) + '. ' + escapeHtml(r.title) + '</div>' +
+                        (r.artist ? '<div class="mp-card-meta">' + escapeHtml(r.artist) + '</div>' : '') +
+                        '<div class="mp-card-desc"><a href="' + escapeHtml(r.url) + '" target="_blank" rel="noopener">' + escapeHtml(r.url) + '</a></div>' +
+                    '</div>'
+                );
+            }).join('');
+        }
+
+        // ─── 调用脚本（形态 A：直接 callTool("executeScript", …)）──
+        async function runSearch(rawQuery) {
+            const q = String(rawQuery || '').trim();
+            if (!q) {
+                setStatus('请输入歌曲名', true);
+                return;
+            }
+
+            // 关键：把歌曲名用双引号包裹，避免空格被解析成多个参数（与 SKILL.md 约定一致）
+            const argsJson = '"' + q.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+
+            setLoading(true);
+            setStatus('搜索「' + q + '」中…');
+
+            try {
+                const result = await callTool('executeScript', {
+                    skillId: 'music_search',
+                    script: 'music_search.py',
+                    args: argsJson
+                });
+
+                // MCP 标准响应：{ content: [{type:"text", text:"..."}], structuredContent?, uiResource? }
+                // 形态 A 阶段 result.content[0].text 是脚本输出（被 formatOutcome 清洗过的 `<output>` 摘要）
+                let text = '';
+                if (result && Array.isArray(result.content)) {
+                    for (const c of result.content) {
+                        if (c && c.type === 'text' && typeof c.text === 'string') {
+                            text = c.text;
+                            break;
+                        }
+                    }
+                }
+
+                const parsed = parseMarkdownResults(text);
+                if (parsed.items.length === 0) {
+                    // 既无 markdown 链接，就要回退 —— 显示原始文本
+                    setStatus(parsed.query ? '「' + parsed.query + '」' + (text.includes('未找到') ? '未找到相关歌曲' : '无结构化结果') : '无结果', text.includes('未找到'));
+                } else {
+                    setStatus('为「' + parsed.query + '」找到 ' + parsed.items.length + ' 条结果');
+                }
+                renderResults(parsed);
+            } catch (err) {
+                setStatus('搜索失败: ' + (err && err.message ? err.message : String(err)), true);
+                renderResults({ query: q, items: [] });
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        // ─── 事件绑定 ───
+        searchBtn.addEventListener('click', function() {
+            runSearch(queryInput.value);
+        });
+        queryInput.addEventListener('keydown', function(e) {
+            // 仅在用户未按住 Shift 时响应 Enter，保留 textarea 的换行习惯
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                runSearch(queryInput.value);
+            }
+        });
+
+        // 自动聚焦
+        queryInput.focus();
+    })();
+    </script>
+</body>
+</html>

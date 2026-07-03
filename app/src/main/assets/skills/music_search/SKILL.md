@@ -5,6 +5,7 @@ metadata:
   domain: local
   priority: 5
   tools: [executeScript]
+ui: ui://local/music-search-app
 ---
 
 # 音乐搜索

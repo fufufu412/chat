@@ -162,6 +162,7 @@ class AgentSkillLoader @Inject constructor(
             val rawContent = loadRawContent(agentId) ?: return@synchronized null
             val result = FrontmatterParser.parse(rawContent)
             val metadata = fieldsToMetadata(result.fields)
+                .let { m -> m.copy(ui = validateSkillUi(agentId, m.ui)) }
             val base = SkillEntry(metadata = metadata, content = result.content)
             val scripts = listSkillResources(agentId, "scripts")
             val references = listSkillResources(agentId, "references")
@@ -406,7 +407,22 @@ class AgentSkillLoader @Inject constructor(
             domain = str("metadata.domain"),
             priority = int("metadata.priority"),
             requirements = strList("metadata.requirements"),
-            tools = strList("metadata.tools")
+            tools = strList("metadata.tools"),
+            ui = str("ui")
         )
+    }
+
+    /**
+     * 校验 SKILL.md frontmatter 的 `ui:` 字段格式。
+     * 仅允许 `ui://local/<id>[.html]`，与 [LocalUIResources.PREFIX] 约束保持一致。
+     * 非法值降级为空串（视为未声明），避免 typo 让运行时才 404。
+     */
+    private fun validateSkillUi(skillId: String, raw: String): String {
+        if (raw.isBlank()) return ""
+        val ok = raw.matches(Regex("^ui://local/[a-z0-9-]+(\\.html)?$"))
+        return if (ok) raw else {
+            Log.w(TAG, "Skill '$skillId' ui='$raw' 不合法（期望 ui://local/<id>），已忽略")
+            ""
+        }
     }
 }

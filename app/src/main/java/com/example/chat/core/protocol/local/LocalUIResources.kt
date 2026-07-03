@@ -14,6 +14,6 @@ object LocalUIResources {
     /** URI 协议前缀 */
     const val PREFIX = "ui://local/"
 
-    /** 定时提醒面板 */
+    /** 定时提醒面板。被 ScheduleTool 的 @ToolMethod(mcpAppUri=…) 注解引用。 */
     const val SCHEDULE = "${PREFIX}schedule-app"
 }

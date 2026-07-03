@@ -11,6 +11,7 @@ import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
 import com.example.chat.core.agent.infra.ObservationEnricher
+import com.example.chat.core.agent.tool.ToolStructuredResult
 import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.infra.cli.anno.DangerousOp
 import com.example.chat.infra.cli.anno.DangerousOperation
@@ -197,7 +198,7 @@ class TermuxTool(
         @ToolParam("skillId", description = "skill 目录名，如 news_query") skillId: String,
         @ToolParam("script", description = "脚本文件名，如 fetch_news.py") script: String,
         @ToolParam("args", description = "命令行参数", defaultValue = "") args: String = "",
-    ): String = withContext(Dispatchers.IO) {
+    ): ToolStructuredResult = withContext(Dispatchers.IO) {
         Log.d(TAG, "executeScript: skillId=$skillId, script=$script")
 
         val cleanScript = script.removePrefix("scripts/").removePrefix("./")
@@ -206,7 +207,10 @@ class TermuxTool(
         // 校验 skillId
         val validSkillIds = skillLoader.loadAvailableSkillEntries().map { it.skillDir }
         if (skillId !in validSkillIds) {
-            return@withContext "错误: skillId '$skillId' 不存在。可用的 skillId: ${validSkillIds.joinToString(", ")}"
+            return@withContext termuxResult(
+                text = "错误: skillId '$skillId' 不存在。可用的 skillId: ${validSkillIds.joinToString(", ")}",
+                uiResource = null,
+            )
         }
 
         // 校验 script：必须在 skill 的 scripts 列表中
@@ -215,26 +219,41 @@ class TermuxTool(
         if (validScripts.isNotEmpty() && cleanScript !in validScripts) {
             val closest = findClosestMatch(cleanScript, validScripts)
             val hint = if (closest != null) "（你是否想调用 '$closest'?）" else ""
-            return@withContext "错误: 脚本 '$script' 不属于 skill '$skillId'。可用的脚本: ${validScripts.joinToString(", ")} $hint"
+            return@withContext termuxResult(
+                text = "错误: 脚本 '$script' 不属于 skill '$skillId'。可用的脚本: ${validScripts.joinToString(", ")} $hint",
+                uiResource = skillEntry?.metadata?.ui?.takeIf { it.isNotBlank() },
+            )
         }
 
         // 1. 定位源脚本
         val srcDir = SkillsPath.scriptsDir(context, skillId)
         if (!srcDir.exists()) {
-            return@withContext "错误: skill '$skillId' 没有 scripts 目录\n路径: ${srcDir.absolutePath}"
+            return@withContext termuxResult(
+                text = "错误: skill '$skillId' 没有 scripts 目录\n路径: ${srcDir.absolutePath}",
+                uiResource = skillEntry?.metadata?.ui?.takeIf { it.isNotBlank() },
+            )
         }
         val srcFile = File(srcDir, cleanScript)
         if (!srcFile.canonicalPath.startsWith(srcDir.canonicalPath)) {
-            return@withContext "错误: 脚本路径不合法（路径遍历检测）"
+            return@withContext termuxResult(
+                text = "错误: 脚本路径不合法（路径遍历检测）",
+                uiResource = skillEntry?.metadata?.ui?.takeIf { it.isNotBlank() },
+            )
         }
         if (!srcFile.exists()) {
-            return@withContext "错误: 脚本不存在 - ${srcFile.absolutePath}"
+            return@withContext termuxResult(
+                text = "错误: 脚本不存在 - ${srcFile.absolutePath}",
+                uiResource = skillEntry?.metadata?.ui?.takeIf { it.isNotBlank() },
+            )
         }
 
         // 2. 读取脚本，超大直接报错（避免 ARG_MAX 静默失败）
         val scriptContent = srcFile.readBytes()
         if (scriptContent.size > MAX_SCRIPT_BYTES) {
-            return@withContext "错误: 脚本过大（${scriptContent.size}B），超过 ${MAX_SCRIPT_BYTES}B 限制；请拆分或预先安装到 Termux"
+            return@withContext termuxResult(
+                text = "错误: 脚本过大（${scriptContent.size}B），超过 ${MAX_SCRIPT_BYTES}B 限制；请拆分或预先安装到 Termux",
+                uiResource = skillEntry?.metadata?.ui?.takeIf { it.isNotBlank() },
+            )
         }
 
         val termuxScriptDir = "$TERMUX_SKILLS_ROOT/$skillId"
@@ -300,7 +319,32 @@ class TermuxTool(
                 TermuxExecutor.markEnvSynced(it)
             }
         }
-        result
+        termuxResult(
+            text = result,
+            uiResource = skillEntry?.metadata?.ui?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    /**
+     * executeScript 的结构化结果包装：
+     * - [userMessage] 进入 LLM Observation（替代裸 String）
+     * - [extra.mcpAppUri] 携带该 skill 在 SKILL.md frontmatter 声明的 UI 资源 URI。
+     *   ToolExecutor 优先于 @ToolMethod 注解读取，脚本型 skill 无注解可挂时也能"运行时声明" UI。
+     * - [structured] 留空：当前阶段只有 userMessage 路径，HTML 端靠解析文本渲染。
+     */
+    private data class TermuxScriptResult(
+        override val userMessage: String,
+        override val structured: Map<String, Any?> = emptyMap(),
+        override val extra: Map<String, Any?> = emptyMap()
+    ) : ToolStructuredResult
+
+    /**
+     * 构造带可选 UI 资源声明的执行结果。uiResource 为 null 时不传 extra.mcpAppUri，
+     * ToolExecutor fallback 到注解元数据（本地工具通常为 null → 不渲染）。
+     */
+    private fun termuxResult(text: String, uiResource: String?): TermuxScriptResult {
+        val extra = if (uiResource != null) mapOf("mcpAppUri" to uiResource) else emptyMap()
+        return TermuxScriptResult(userMessage = text, extra = extra)
     }
 
     @ToolMethod(

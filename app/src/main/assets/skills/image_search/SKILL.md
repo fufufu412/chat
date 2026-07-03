@@ -5,6 +5,7 @@ metadata:
   domain: local
   priority: 6
   tools: [executeScript]
+ui: ui://local/image-search-app
 ---
 
 # 图片搜索

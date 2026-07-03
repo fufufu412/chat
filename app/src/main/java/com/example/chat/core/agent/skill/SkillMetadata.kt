@@ -29,7 +29,14 @@ data class SkillMetadata(
     val priority: Int = 0,
     val requirements: List<String> = emptyList(),
     /** 该 skill 被 lazy 激活时需要注入的工具名列表（与旧 allowed-tools 不同——这是"加载时追加"，不是"白名单过滤"） */
-    val tools: List<String> = emptyList()
+    val tools: List<String> = emptyList(),
+    /**
+     * 可选：本 skill 关联的 MCP App UI 资源 URI（如 `ui://local/schedule-app`）。
+     * 与 @ToolMethod.mcpAppUri 注解声明等价，但声明位点迁到 SKILL.md frontmatter
+     * （脚本型 skill 无 Kotlin 类可挂注解）。格式约束由 SkillLoader 校验。
+     * 空字符串 = 不带 UI，等同不声明。
+     */
+    val ui: String = ""
 )
 
 /**

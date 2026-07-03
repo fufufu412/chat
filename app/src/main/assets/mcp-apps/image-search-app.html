@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!--
+  image-search-app.html — 图片搜索 MCP App 交互面板
+
+  形态 A (复用 music-search-app.html 链路)：
+  - 不新增任何本地 tool class
+  - HTML 内直接 callTool("executeScript", ...) 调通用入口
+  - image_search.py 默认输出 markdown 形式 `![title](imageUrl)` + 可选 `   来源: sourceUrl`
+  - HTML 端正则解析后渲染缩略图网格，点击调用 MCPApps.openLink 查看原图
+
+  后续优化（不在本轮）：
+  - 加 --limit 滑块（脚本已支持 --limit 1-12）
+  - 让 image_search.py 默认走 --json，HTML 解结构化 JSON
+  - 长按/右键"保存图片"按钮（需 ShellTool.execute，"am ..." 委派）
+-->
+<head>
+    <meta charset="UTF-8">
+    <title>图片搜索</title>
+
+    <!-- 莫兰迪像素风通用样式（自动内联） -->
+    <style data-mcp-include="mcp-components/morandi-pixel.css"></style>
+
+    <!-- 本页面专属 -->
+    <style>
+        body {
+            font-family: var(--mp-font-body);
+            background: var(--mp-bg);
+            background-image:
+                radial-gradient(circle at 1px 1px, var(--mp-text-faint) 1px, transparent 0);
+            background-size: 16px 16px;
+            background-attachment: fixed;
+            color: var(--mp-text);
+            font-size: 14px;
+            line-height: 1.5;
+            padding: 16px;
+            min-height: 100vh;
+            image-rendering: pixelated;
+        }
+        /* 缩略图网格 */
+        .img-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 10px;
+        }
+        .img-tile {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--mp-border, #444);
+            border-radius: 6px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: transform 0.12s ease, border-color 0.12s ease;
+        }
+        .img-tile:hover {
+            transform: translateY(-2px);
+            border-color: var(--mp-primary, #888);
+        }
+        .img-tile img {
+            display: block;
+            width: 100%;
+            height: 140px;
+            object-fit: cover;
+            background: #222;
+        }
+        .img-tile-label {
+            padding: 6px 8px;
+            font-size: 12px;
+            line-height: 1.3;
+            max-height: 40px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+        }
+    </style>
+</head>
+<body>
+    <!-- 标题栏 -->
+    <div class="mp-titlebar">
+        <div class="mp-titlebar-icon">🖼️</div>
+        <h1>图片搜索</h1>
+        <div class="mp-titlebar-count" id="countBadge">0</div>
+    </div>
+
+    <div id="status" class="mp-status">输入关键词，回车搜索</div>
+
+    <!-- 搜索框 -->
+    <div class="mp-field">
+        <label>关键词</label>
+        <div style="display: flex; gap: 8px;">
+            <input id="query" type="text" placeholder="例如：猫咪、miku 头像、赛博朋克城市" maxlength="100" style="flex: 1;">
+            <button class="mp-btn mp-btn-primary" id="searchBtn">搜索</button>
+        </div>
+    </div>
+
+    <!-- 结果网格 -->
+    <div id="grid"></div>
+
+    <!-- 通用组件库（自动内联） -->
+    <script data-mcp-include="mcp-components/mcp-components.js"></script>
+
+    <script>
+    (function() {
+        'use strict';
+
+        if (!window.MCPApps) {
+            document.getElementById('status').textContent = 'SDK 未就绪';
+            document.getElementById('status').classList.add('mp-status-error');
+            document.getElementById('searchBtn').disabled = true;
+            return;
+        }
+
+        const { callTool, openLink } = window.MCPApps;
+
+        // ─── DOM 引用 ───
+        const statusEl = document.getElementById('status');
+        const gridEl = document.getElementById('grid');
+        const queryInput = document.getElementById('query');
+        const searchBtn = document.getElementById('searchBtn');
+        const countBadge = document.getElementById('countBadge');
+
+        // ─── 工具函数 ───
+        function escapeHtml(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+                ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
+        function setStatus(msg, isError) {
+            statusEl.textContent = msg || '';
+            statusEl.classList.toggle('mp-status-error', !!isError);
+        }
+
+        function setLoading(loading) {
+            searchBtn.disabled = !!loading;
+            queryInput.disabled = !!loading;
+            searchBtn.textContent = loading ? '搜索中…' : '搜索';
+        }
+
+        /**
+         * 解析 image_search.py 的 markdown 输出。
+         *
+         * 形式：
+         *   1. ![标题](https://image-url.jpg)
+         *      来源: https://source.page/x
+         *   2. ![标题](https://image-url-2.png)
+         *
+         * 来源是可选的，紧跟上一行的 "   来源: <url>"。我们逐行扫描：
+         *   - 命中 `!\[...\](URL)` → 收集 title/url
+         *   - 命中 `   来源: URL` → 关联到上一条
+         */
+        function parseMarkdownImages(text) {
+            if (!text) return { query: '', items: [] };
+            const items = [];
+            const imgRe = /!\s*\[([^\]]*)\]\s*\(\s*(https?:\/\/[^)\s]+)\s*\)/;
+            // 提取查询词 「...」
+            const queryMatch = text.match(/「([^」]+)」/);
+            const query = queryMatch ? queryMatch[1] : '';
+
+            const lines = text.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                const m = line.match(/^\s*\d+\.\s+!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/);
+                if (m) {
+                    items.push({ title: m[1].trim() || '图片', imageUrl: m[2], sourceUrl: '' });
+                    continue;
+                }
+                // 关联紧跟的来源行
+                if (items.length > 0 && !items[items.length - 1].sourceUrl) {
+                    const srcMatch = line.match(/^\s*来源:\s*(https?:\/\/\S+)/);
+                    if (srcMatch) {
+                        items[items.length - 1].sourceUrl = srcMatch[1];
+                    }
+                }
+            }
+            return { query, items };
+        }
+
+        function renderResults({ query, items }) {
+            countBadge.textContent = String(items.length);
+            if (items.length === 0) {
+                gridEl.innerHTML =
+                    '<div class="mp-empty">' +
+                        '<div class="mp-empty-icon">🖼️</div>' +
+                        '<div class="mp-empty-title">未找到结果</div>' +
+                        '<div class="mp-empty-sub">' + escapeHtml(query ? '「' + query + '」无匹配图片，换个关键词试试' : '请输入关键词') + '</div>' +
+                    '</div>';
+                return;
+            }
+            gridEl.innerHTML = '<div class="img-grid">' + items.map(r =>
+                '<div class="img-tile" data-url="' + escapeHtml(r.imageUrl) + '" title="' + escapeHtml(r.title) + '">' +
+                    '<img loading="lazy" referrerpolicy="no-referrer" src="' + escapeHtml(r.imageUrl) + '" alt="' + escapeHtml(r.title) + '" onerror="this.style.background=\'#400\';this.alt=\'[加载失败]\'">' +
+                    '<div class="img-tile-label">' + escapeHtml(r.title) + '</div>' +
+                '</div>'
+            ).join('') + '</div>';
+
+            // 绑定点击：调 MCPApps.openLink 跳转原图（runtime.js 已实现）
+            gridEl.querySelectorAll('.img-tile').forEach(tile => {
+                tile.addEventListener('click', function() {
+                    const url = tile.getAttribute('data-url');
+                    if (url) openLink(url);
+                });
+            });
+        }
+
+        // ─── 调用脚本（形态 A：直接 callTool("executeScript", …)）──
+        async function runSearch(rawQuery) {
+            const q = String(rawQuery || '').trim();
+            if (!q) {
+                setStatus('请输入关键词', true);
+                return;
+            }
+
+            // 关键词必须加引号包裹（与 SKILL.md 约定一致）
+            const argsJson = '"' + q.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+
+            setLoading(true);
+            setStatus('搜索「' + q + '」中…');
+
+            try {
+                const result = await callTool('executeScript', {
+                    skillId: 'image_search',
+                    script: 'image_search.py',
+                    args: argsJson
+                });
+
+                let text = '';
+                if (result && Array.isArray(result.content)) {
+                    for (const c of result.content) {
+                        if (c && c.type === 'text' && typeof c.text === 'string') {
+                            text = c.text;
+                            break;
+                        }
+                    }
+                }
+
+                const parsed = parseMarkdownImages(text);
+                if (parsed.items.length === 0) {
+                    setStatus(parsed.query ? '「' + parsed.query + '」未找到相关图片' : '无结果', text.includes('未找到'));
+                } else {
+                    setStatus('为「' + parsed.query + '」找到 ' + parsed.items.length + ' 张图片，点击查看原图');
+                }
+                renderResults(parsed);
+            } catch (err) {
+                setStatus('搜索失败: ' + (err && err.message ? err.message : String(err)), true);
+                renderResults({ query: q, items: [] });
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        // ─── 事件绑定 ───
+        searchBtn.addEventListener('click', function() {
+            runSearch(queryInput.value);
+        });
+        queryInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                runSearch(queryInput.value);
+            }
+        });
+
+        queryInput.focus();
+    })();
+    </script>
+</body>
+</html>
