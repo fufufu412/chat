@@ -13,6 +13,7 @@ import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.mcpapp.host.McpAppRestorer
 import com.example.chat.ui.chat.mcpapp.state.McpAppCardPrefs
 import com.example.chat.ui.chat.mcpapp.view.McpAppActionBarView
 import com.example.chat.ui.chat.mcpapp.view.McpAppBodyView
@@ -73,6 +74,12 @@ class MCPAppMessageViewHolder(
         binding.btnFloat,
         binding.btnClose
     )
+
+    /**
+     * 跨容器还原器（Step 3 抽出）
+     * 负责 WebView 缩放重置 + JS 全屏样式清理 + 稳定检测
+     */
+    private val restorer = McpAppRestorer()
 
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
@@ -1083,93 +1090,27 @@ class MCPAppMessageViewHolder(
         binding.webViewContainer.visibility = View.VISIBLE
         binding.webViewContainer.alpha = 0f
         // 将 WebView 添加回容器
-        binding.webViewContainer.removeAllViews()
-        binding.webViewContainer.addView(restoredWebView, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
+        body.attachWebView(restoredWebView)
         // 关键：在 WebView 已添加到容器后重置缩放
         // detachFullscreenWebView 中的 setInitialScale(100) 在 WebView 脱离容器时调用可能不生效
         // 这里再次确保缩放重置，并强制触发布局重算
-        restoredWebView.setInitialScale(100)
-        restoredWebView.scaleX = 1f
-        restoredWebView.scaleY = 1f
-        restoredWebView.requestLayout()
-        // 精确清除全屏注入的内联样式（不使用 style.cssText = '' 核弹级清除）
-        // 全屏进入时 applyFullscreenLayoutWithAnimation 注入的属性：
-        //   html: height, width, overflow, backgroundColor
-        //   body: position, inset, width, height, margin, padding, overflow, backgroundColor
-        // 逐个清除，保留原始页面可能设置的其他内联样式，避免页面白屏
-        restoredWebView.evaluateJavascript("""
-            (function() {
-                // html 元素：只清除全屏注入的属性
-                var html = document.documentElement;
-                html.style.height = '';
-                html.style.width = '';
-                html.style.overflow = '';
-                html.style.backgroundColor = '';
-                // body 元素：只清除全屏注入的属性
-                var body = document.body;
-                body.style.position = '';
-                body.style.inset = '';
-                body.style.width = '';
-                body.style.height = '';
-                body.style.margin = '';
-                body.style.padding = '';
-                body.style.overflow = '';
-                body.style.backgroundColor = '';
-                // 重置滚动位置
-                window.scrollTo(0, 0);
-                var viewport = document.querySelector('meta[name=viewport]');
-                if (viewport) {
-                    viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
-                }
-                // 强制重排，让 WebView 按嵌入容器尺寸重新计算布局
-                void document.body.offsetHeight;
-            })();
-        """.trimIndent(), null)
-        // 等布局真正稳定后再淡出骨架屏
-        // 稳定条件：WebView 高度 + 容器 Y 坐标（center_vertical gravity 下高度变化会导致 Y 变化）
-        // 连续 3 次检测（间隔 50ms）都相同才认为稳定
-        // 超时兜底：2 秒后强制淡入，防止布局持续抖动导致永远白屏
-        var stableCheckDone = false
-        val stableChecker = object : Runnable {
-            var lastWebViewHeight = -1
-            var lastContainerY = Int.MIN_VALUE
-            var stableCount = 0
-            override fun run() {
-                if (stableCheckDone) return
-                val h = restoredWebView.height
-                val y = binding.webViewContainer.y.toInt()
-                if (h == lastWebViewHeight && y == lastContainerY && h > 0) {
-                    stableCount++
-                    if (stableCount >= 3) {
-                        stableCheckDone = true
-                        // 稳定检测完成，恢复高度调整（同时重置高度状态）
-                        currentRenderer?.resumeHeightAdjust(restoredWebView)
-                        crossfadeToWebView(fadeInAfterSkeleton = true)
-                        return
-                    }
-                } else {
-                    lastWebViewHeight = h
-                    lastContainerY = y
-                    stableCount = 0
-                }
-                restoredWebView.postDelayed(this, 50)
-            }
-        }
-        // 延迟 150ms 后开始检测，让 JS 重置 + 首次布局重排有时间执行
-        restoredWebView.postDelayed(stableChecker, 150)
-        // 超时兜底：2 秒后如果稳定检测仍未通过，强制淡入
-        // 防止布局持续抖动导致 WebView 永远 alpha=0（白屏）
-        restoredWebView.postDelayed({
-            if (!stableCheckDone) {
-                stableCheckDone = true
+        // Step 3: 缩放重置 + JS 重置全屏样式 委托给 McpAppRestorer
+        restorer.prepareForEmbedded(restoredWebView)
+        // Step 3: 稳定检测委托给 McpAppRestorer（150ms 启动 / 50ms 间隔 / 3 次稳定 / 2s 超时）
+        restorer.startStabilityCheck(
+            webView = restoredWebView,
+            yProvider = { binding.webViewContainer.y.toInt() },
+            onStable = {
+                // 稳定检测完成，恢复高度调整（同时重置高度状态）
+                currentRenderer?.resumeHeightAdjust(restoredWebView)
+                crossfadeToWebView(fadeInAfterSkeleton = true)
+            },
+            onTimeout = {
                 android.util.Log.w("MCPAppMessageViewHolder", "Stability check timeout, forcing crossfade")
                 currentRenderer?.resumeHeightAdjust(restoredWebView)
                 crossfadeToWebView(fadeInAfterSkeleton = true)
             }
-        }, 2000)
+        )
         android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window, waiting for layout stability")
     }
 
