@@ -52,7 +52,11 @@ class MCPAppFullscreenDialog(
     private val onFullscreenExited: (() -> Unit)? = null
 ) : Dialog(context, android.R.style.Theme_Material_Light_NoActionBar) {
 
-    private var webViewContainer: FrameLayout? = null
+    /**
+     * WebView 容器（对外暴露，供 [WebViewHost.FullscreenIn] 查询和操作）
+     */
+    var webViewContainer: FrameLayout? = null
+        private set
     private var skeletonContainer: View? = null
     private var contentView: View? = null
     private var headerView: View? = null

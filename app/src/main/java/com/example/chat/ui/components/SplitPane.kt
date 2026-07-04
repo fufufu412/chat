@@ -37,7 +37,10 @@ class SplitPane(
 
     // ---- 子 View ----
     private val headerView: View
-    private val webViewContainer: FrameLayout
+    /**
+     * WebView 容器（对外暴露，供 [WebViewHost.SplitIn] 查询和操作）
+     */
+    val webViewContainer: FrameLayout
     private lateinit var collapsedOverlay: View
     private lateinit var btnCollapse: ImageButton
 
