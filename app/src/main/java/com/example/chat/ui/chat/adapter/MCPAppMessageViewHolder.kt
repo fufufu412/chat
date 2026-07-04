@@ -14,6 +14,10 @@ import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.mcpapp.state.McpAppCardPrefs
+import com.example.chat.ui.chat.mcpapp.view.McpAppActionBarView
+import com.example.chat.ui.chat.mcpapp.view.McpAppBodyView
+import com.example.chat.ui.chat.mcpapp.view.McpAppHeaderView
+import com.example.chat.ui.chat.mcpapp.view.McpAppOverlayView
 import com.example.chat.ui.components.MCPAppFullscreenDialog
 import com.example.chat.ui.components.SplitViewEngine
 import java.io.File
@@ -37,6 +41,38 @@ class MCPAppMessageViewHolder(
      */
     private val prefs: McpAppCardPrefs =
         McpAppCardPrefs.getInstance(binding.root.context.applicationContext)
+
+    /**
+     * 4 个子 view（Step 2a 抽出）
+     * 持有 Header / Body / Overlay / ActionBar 的视图引用，
+     * 把"对一组视图的操作"封装为方法，让 ViewHolder.bind() 更薄。
+     */
+    private val header = McpAppHeaderView(
+        binding.headerContainer,
+        binding.textAppName,
+        binding.btnCollapse
+    )
+    private val body = McpAppBodyView(
+        binding.contentContainer,
+        binding.webViewContainer,
+        binding.skeletonContainer
+    )
+    private val overlays = McpAppOverlayView(
+        binding.splitOverlay,
+        binding.btnRestoreFromSplit,
+        binding.errorContainer,
+        binding.textError,
+        binding.btnRetry,
+        binding.expiredOverlay,
+        binding.imageExpiredGif,
+        binding.closedOverlay,
+        binding.imageClosedGif
+    )
+    private val actions = McpAppActionBarView(
+        binding.btnFullscreen,
+        binding.btnFloat,
+        binding.btnClose
+    )
 
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
@@ -736,58 +772,35 @@ class MCPAppMessageViewHolder(
 
     /**
      * 启动骨架屏闪烁动画
+     * Step 2b: 委托给 McpAppBodyView.showSkeleton()
      */
-    private fun startSkeletonAnimation() {
-        // 重置骨架屏透明度
-        binding.skeletonContainer.alpha = 1f
-
-        val shimmerAnim = android.view.animation.AnimationUtils.loadAnimation(
-            binding.root.context,
-            R.anim.skeleton_shimmer
-        )
-        // 为骨架屏中的每个子 View 启动动画
-        for (i in 0 until binding.skeletonContainer.childCount) {
-            val child = binding.skeletonContainer.getChildAt(i)
-            child?.clearAnimation()
-            child?.startAnimation(shimmerAnim)
-        }
-        android.util.Log.d("MCPAppMessageViewHolder", "Skeleton animation started, childCount=${binding.skeletonContainer.childCount}")
-    }
+    private fun startSkeletonAnimation() = body.showSkeleton()
 
     /**
      * 停止骨架屏闪烁动画
+     * Step 2b: 委托给 McpAppBodyView.stopSkeletonAnimation()
      */
-    private fun stopSkeletonAnimation() {
-        for (i in 0 until binding.skeletonContainer.childCount) {
-            binding.skeletonContainer.getChildAt(i)?.clearAnimation()
-        }
-    }
+    private fun stopSkeletonAnimation() = body.stopSkeletonAnimation()
 
     /**
      * 启动骨架框超时机制：30s 后强制隐藏骨架框，直接显示 WebView
+     * Step 2b: 委托给 McpAppBodyView.scheduleSkeletonTimeout()
      */
     private fun scheduleSkeletonTimeout() {
-        cancelSkeletonTimeout()
-        skeletonTimeoutRunnable = Handler(android.os.Looper.getMainLooper()).apply {
-            postDelayed({
-                android.util.Log.d("MCPAppMessageViewHolder", "Skeleton timeout (30s), forcing WebView visible")
-                // 超时后强制隐藏骨架框，直接显示 WebView
-                stopSkeletonAnimation()
-                binding.skeletonContainer.visibility = View.GONE
-                binding.webViewContainer.alpha = 1f
-                binding.webViewContainer.visibility = View.VISIBLE
-                skeletonTimeoutRunnable = null
-            }, 30_000L)
+        body.scheduleSkeletonTimeout {
+            // 超时后强制隐藏骨架框，直接显示 WebView
+            android.util.Log.d("MCPAppMessageViewHolder", "Skeleton timeout (30s), forcing WebView visible")
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.alpha = 1f
+            binding.webViewContainer.visibility = View.VISIBLE
         }
     }
 
     /**
      * 取消骨架框超时
+     * Step 2b: 委托给 McpAppBodyView.cancelSkeletonTimeout()
      */
-    private fun cancelSkeletonTimeout() {
-        skeletonTimeoutRunnable?.removeCallbacksAndMessages(null)
-        skeletonTimeoutRunnable = null
-    }
+    private fun cancelSkeletonTimeout() = body.cancelSkeletonTimeout()
 
     /**
      * 显示失效蒙版
@@ -991,25 +1004,17 @@ class MCPAppMessageViewHolder(
         }
     }
 
-    private fun showError(message: String) {
-        stopSkeletonAnimation()
-        binding.skeletonContainer.visibility = View.GONE
-        binding.webViewContainer.visibility = View.GONE
-        binding.errorContainer.visibility = View.VISIBLE
-        binding.textError.text = message
-    }
+    /**
+     * Step 2b: 委托给 McpAppOverlayView.showError()
+     */
+    private fun showError(message: String) = overlays.showError(message)
 
-    /** 更新折叠按钮图标 */
+    /**
+     * Step 2b: 委托给 McpAppHeaderView.setCollapsed()
+     * 保留 ImageButton 参数签名以兼容 bind() 内的现有调用
+     */
     private fun updateCollapseButtonVisual(btn: android.widget.ImageButton, collapsed: Boolean) {
-        if (collapsed) {
-            btn.setImageResource(R.drawable.ic_expand_more)
-            btn.rotation = 0f  // 朝下：点击展开
-            btn.contentDescription = "展开"
-        } else {
-            btn.setImageResource(R.drawable.ic_expand_more)
-            btn.rotation = 180f  // 朝上：点击收起
-            btn.contentDescription = "收起"
-        }
+        header.setCollapsed(collapsed)
     }
 
     fun unbind() {
