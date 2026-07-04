@@ -13,8 +13,12 @@ import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.mcpapp.McpAppCardController
+import com.example.chat.ui.chat.mcpapp.ViewHolderHost
 import com.example.chat.ui.chat.mcpapp.host.McpAppRestorer
+import com.example.chat.ui.chat.mcpapp.host.WebViewHost
 import com.example.chat.ui.chat.mcpapp.state.McpAppCardPrefs
+import com.example.chat.ui.chat.mcpapp.state.McpCardState
 import com.example.chat.ui.chat.mcpapp.view.McpAppActionBarView
 import com.example.chat.ui.chat.mcpapp.view.McpAppBodyView
 import com.example.chat.ui.chat.mcpapp.view.McpAppHeaderView
@@ -34,13 +38,13 @@ import java.io.File
 class MCPAppMessageViewHolder(
     private val binding: ItemMessageMcpAppBinding,
     private val onDoubleClick: ((String) -> Unit)? = null
-) : RecyclerView.ViewHolder(binding.root) {
+) : RecyclerView.ViewHolder(binding.root), ViewHolderHost {
 
     /**
      * 关闭状态持久化（Step 1 抽出）
      * 使用 application context 避免持有 Activity 引用导致泄漏
      */
-    private val prefs: McpAppCardPrefs =
+    public override val prefs: McpAppCardPrefs =
         McpAppCardPrefs.getInstance(binding.root.context.applicationContext)
 
     /**
@@ -48,17 +52,17 @@ class MCPAppMessageViewHolder(
      * 持有 Header / Body / Overlay / ActionBar 的视图引用，
      * 把"对一组视图的操作"封装为方法，让 ViewHolder.bind() 更薄。
      */
-    private val header = McpAppHeaderView(
+    public override val header = McpAppHeaderView(
         binding.headerContainer,
         binding.textAppName,
         binding.btnCollapse
     )
-    private val body = McpAppBodyView(
+    public override val body = McpAppBodyView(
         binding.contentContainer,
         binding.webViewContainer,
         binding.skeletonContainer
     )
-    private val overlays = McpAppOverlayView(
+    public override val overlays = McpAppOverlayView(
         binding.splitOverlay,
         binding.btnRestoreFromSplit,
         binding.errorContainer,
@@ -69,7 +73,7 @@ class MCPAppMessageViewHolder(
         binding.closedOverlay,
         binding.imageClosedGif
     )
-    private val actions = McpAppActionBarView(
+    public override val actions = McpAppActionBarView(
         binding.btnFullscreen,
         binding.btnFloat,
         binding.btnClose
@@ -79,7 +83,13 @@ class MCPAppMessageViewHolder(
      * 跨容器还原器（Step 3 抽出）
      * 负责 WebView 缩放重置 + JS 全屏样式清理 + 稳定检测
      */
-    private val restorer = McpAppRestorer()
+    public override val restorer = McpAppRestorer()
+
+    /**
+     * 状态机控制器（Step 4b）
+     * 懒加载：首次 bind() 时创建
+     */
+    private var controller: McpAppCardController? = null
 
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
@@ -1135,5 +1145,87 @@ class MCPAppMessageViewHolder(
                 onFullscreenExited = { isWaitingFullscreenRestore = false }
             )
         }
+    }
+
+    // ============ ViewHolderHost 接口实现（Step 4b）============
+    // 委托给现有方法，让 controller 能通过 wireXxx 访问 ViewHolder 能力
+
+    public override val mcpManager: MCPManager? get() = currentMcpManager
+    public override val mcpAppsRenderer: MCPAppsRenderer? get() = currentRenderer
+
+    override fun wireFullscreenDialog(serverId: String, uiUri: String, messageId: String, appName: String) {
+        val mcpAppsRenderer = currentRenderer ?: return
+        if (uiUri.isBlank() || serverId.isBlank()) return
+        isWaitingFullscreenRestore = true
+        MCPAppFullscreenDialog.show(
+            context = binding.root.context,
+            appName = appName,
+            serverId = serverId,
+            uiUri = uiUri,
+            instanceId = messageId,
+            mcpAppsRenderer = mcpAppsRenderer,
+            originalContainer = binding.webViewContainer,
+            activity = binding.root.context.findActivity(),
+            onWebViewDetached = { wv -> onWebViewRestored(wv) },
+            onFullscreenExited = { isWaitingFullscreenRestore = false }
+        )
+    }
+
+    override fun wireAddSplitPane(webView: WebView, messageId: String, appName: String): Boolean {
+        return SplitViewEngine.getInstance().addSplitPane(
+            messageId = messageId,
+            webView = webView,
+            appName = appName,
+            viewHolder = this
+        )
+    }
+
+    override fun wireRestoreFromSplit(messageId: String) {
+        SplitViewEngine.getInstance().restoreFromSplit(messageId)
+    }
+
+    override fun wireLoadWebView(serverId: String, uiUri: String, instanceId: String) {
+        val renderer = currentRenderer ?: return
+        loadWebView(renderer, serverId, uiUri, instanceId)
+    }
+
+    override fun wireReloadWebView(serverId: String, uiUri: String, instanceId: String) {
+        val renderer = currentRenderer ?: return
+        loadWebViewAfterClick(renderer, serverId, uiUri, instanceId)
+    }
+
+    override fun wireIsWebViewInContainer(): Boolean =
+        binding.webViewContainer.childCount > 0
+
+    override fun wireGetWebViewFromContainer(): WebView? =
+        binding.webViewContainer.getChildAt(0) as? WebView
+
+    override fun wireIsWebViewLoaded(instanceId: String): Boolean =
+        currentRenderer?.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
+
+    override fun wireDestroyWebView() {
+        destroyWebView()
+        webView = null
+    }
+
+    override fun wireGetCurrentWebView(): WebView? = webView
+
+    override fun wireHostProvider(): WebViewHost {
+        // 简化：检查 WebView 当前所在容器
+        val wv = wireGetWebViewFromContainer() ?: webView
+        return if (wv?.parent == null) WebViewHost.Detached
+        else WebViewHost.EmbeddedIn(binding.webViewContainer)
+    }
+
+    override fun wireShowToast(message: String) {
+        android.widget.Toast.makeText(binding.root.context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    override fun wireOnReload(): ((String, String, String) -> Unit)? = onReloadCallback
+    override fun wireOnTtlRenew(): ((String) -> Unit)? = onTtlRenewCallback
+
+    override fun wireIsCurrentInSplitView(): Boolean {
+        val messageId = currentMessageId ?: return false
+        return SplitViewEngine.getInstance().isSplitView(messageId)
     }
 }
