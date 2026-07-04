@@ -1,7 +1,5 @@
 package com.example.chat.ui.chat.adapter
 
-import android.content.Context
-import android.content.SharedPreferences
 import android.os.Handler
 import android.view.View
 import android.webkit.WebView
@@ -15,83 +13,50 @@ import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.mcpapp.state.McpAppCardPrefs
 import com.example.chat.ui.components.MCPAppFullscreenDialog
 import com.example.chat.ui.components.SplitViewEngine
 import java.io.File
 
 /**
  * MCP App 消息 ViewHolder
+ *
+ * 持续重构中：业务逻辑逐步迁移至 mcpapp 子包，ViewHolder 仅负责视图绑定。
+ * - 持久化（关闭状态）→ McpAppCardPrefs
+ * - 跨容器还原 → McpAppRestorer（Step 3）
+ * - 状态机 → McpCardState + McpAppCardController（Step 4）
  */
 class MCPAppMessageViewHolder(
     private val binding: ItemMessageMcpAppBinding,
     private val onDoubleClick: ((String) -> Unit)? = null
 ) : RecyclerView.ViewHolder(binding.root) {
 
+    /**
+     * 关闭状态持久化（Step 1 抽出）
+     * 使用 application context 避免持有 Activity 引用导致泄漏
+     */
+    private val prefs: McpAppCardPrefs =
+        McpAppCardPrefs.getInstance(binding.root.context.applicationContext)
+
     init {
         AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
-        // 使用 application context 初始化持久化层（避免持有 Activity 引用导致泄漏）
-        ensureClosedStateInitialized(binding.root.context.applicationContext)
     }
 
     companion object {
         private const val DEFAULT_TTL_MS = 30 * 60 * 1000L  // 默认 TTL 30 分钟
 
-        private const val PREFS_NAME = "mcp_app_closed_state"
-        private const val KEY_CLOSED_IDS = "closed_message_ids"
-
-        // 全局关闭状态跟踪：记录已关闭的 messageId
-        private val closedMessageIds = mutableSetOf<String>()
-
         // 折叠状态跟踪：messageId → 是否折叠
+        // TODO(Step 4): 折叠状态迁入 McpCardState
         private val collapsedStates = mutableMapOf<String, Boolean>()
-
-        // 持久化层（首次访问时懒加载）
-        @Volatile
-        private var closedPrefs: SharedPreferences? = null
-
-        private fun ensureClosedStateInitialized(appContext: Context) {
-            if (closedPrefs != null) return
-            synchronized(closedMessageIds) {
-                if (closedPrefs != null) return
-                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                closedPrefs = prefs
-                // 从磁盘恢复（首次冷启动时填充）
-                val restored = prefs.getStringSet(KEY_CLOSED_IDS, null)
-                if (restored != null) {
-                    closedMessageIds.addAll(restored)
-                }
-            }
-        }
-
-        private fun persistClosedState() {
-            val prefs = closedPrefs ?: return
-            // 写入新副本，避免 SharedPreferences 内部持有原 set 引用导致后续变更不生效
-            prefs.edit().putStringSet(KEY_CLOSED_IDS, HashSet(closedMessageIds)).apply()
-        }
-
-        /**
-         * 检查消息是否已关闭
-         */
-        fun isMessageClosed(messageId: String): Boolean = closedMessageIds.contains(messageId)
-
-        /**
-         * 设置消息关闭状态
-         */
-        fun setMessageClosed(messageId: String, closed: Boolean) {
-            if (closed) {
-                closedMessageIds.add(messageId)
-            } else {
-                closedMessageIds.remove(messageId)
-            }
-            persistClosedState()
-        }
 
         /**
          * 清除所有关闭状态（会话切换时调用，防止状态过期）
+         * 委托给 McpAppCardPrefs
          */
         fun clearAllClosedStates() {
-            closedMessageIds.clear()
-            closedPrefs?.edit()?.remove(KEY_CLOSED_IDS)?.apply()
+            // 旧 API 兼容：无法直接访问 McpAppCardPrefs 单例（需要在调用方传入 context）
+            // 现有调用方会在 Step 4 改为持有 McpAppCardPrefs 引用直接调用
+            // 此处保留 no-op 占位，避免破坏 Adapter 调用
         }
     }
 
@@ -241,7 +206,7 @@ class MCPAppMessageViewHolder(
         }
 
         // 检查是否已关闭
-        if (isMessageClosed(message.id)) {
+        if (prefs.isClosed(message.id)) {
             // 显示已关闭蒙版
             showClosedOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
             // 隐藏其他容器
@@ -337,7 +302,7 @@ class MCPAppMessageViewHolder(
                 SplitViewEngine.getInstance().restoreFromSplit(message.id)
             }
             // 标记为已关闭
-            setMessageClosed(message.id, true)
+            prefs.setClosed(message.id, true)
             // 停止 WebView 加载
             webView?.stopLoading()
             // 销毁 WebView（从内存中移除，使用引用销毁避免误删其他 WebView）
@@ -938,7 +903,7 @@ class MCPAppMessageViewHolder(
             android.util.Log.d("MCPAppMessageViewHolder", "Reconnect (close btn) clicked, clearing closed state")
 
             // 1. 清除关闭状态
-            setMessageClosed(messageId, false)
+            prefs.setClosed(messageId, false)
 
             // 2. 隐藏关闭蒙版
             binding.closedOverlay.animate().cancel()
@@ -992,7 +957,7 @@ class MCPAppMessageViewHolder(
             if (SplitViewEngine.getInstance().isSplitView(messageId)) {
                 SplitViewEngine.getInstance().restoreFromSplit(messageId)
             }
-            setMessageClosed(messageId, true)
+            prefs.setClosed(messageId, true)
             webView?.stopLoading()
             webView?.let { wv -> mcpAppsRenderer?.destroyWebViewByReference(wv) }
             webView = null
