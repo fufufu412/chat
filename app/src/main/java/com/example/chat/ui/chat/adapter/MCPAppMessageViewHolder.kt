@@ -110,11 +110,18 @@ class MCPAppMessageViewHolder(
     private var currentMessageId: String? = null
     private var currentMessage: ChatUiMessage? = null  // 缓存当前 message 给 buildInstanceContext 用
     private var currentRenderer: MCPAppsRenderer? = null
+    private var currentMcpManager: MCPManager? = null
     private var currentWebViewId: String? = null  // 用于骨架屏淡出后通知 Renderer 补发 tool 通知
     private var isBound = false  // 防止回收后脏回调修改视图状态
     private var isCreatingWebView = false  // 防止并发创建 WebView
     private var isWaitingFullscreenRestore = false  // WebView 在全屏中，等待 onWebViewRestored 还原
     private var skeletonTimeoutRunnable: Handler? = null  // 骨架框超时机制
+
+    /**
+     * 缓存最近一次 bind 的回调（供 [McpAppCardController] 使用）
+     */
+    private var onReloadCallback: ((String, String, String) -> Unit)? = null
+    private var onTtlRenewCallback: ((String) -> Unit)? = null
 
     fun bind(
         message: ChatUiMessage,
@@ -240,6 +247,9 @@ class MCPAppMessageViewHolder(
         currentUiUri = uiUri
         currentMessageId = message.id
         currentRenderer = mcpAppsRenderer
+        currentMcpManager = mcpManager
+        onReloadCallback = onReload
+        onTtlRenewCallback = onTtlRenew
 
         android.util.Log.d("MCPAppMessageViewHolder", "bind: uiUri=$uiUri, serverId=$serverId, mcpAppsRenderer=$mcpAppsRenderer")
 
@@ -258,22 +268,7 @@ class MCPAppMessageViewHolder(
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
             // 仍然设置全屏按钮点击事件（用户可能想重新打开）
-            binding.btnFullscreen.setOnClickListener {
-                isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
-                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
-                MCPAppFullscreenDialog.show(
-                    context = binding.root.context,
-                    appName = appName,
-                    serverId = serverId,
-                    uiUri = uiUri,
-                    instanceId = message.id,
-                    mcpAppsRenderer = mcpAppsRenderer,
-                    originalContainer = binding.webViewContainer,
-                    activity = binding.root.context.findActivity(),
-                    onWebViewDetached = { wv -> onWebViewRestored(wv) },
-                    onFullscreenExited = { isWaitingFullscreenRestore = false }
-                )
-            }
+            wireFullscreenButton(message, serverId, uiUri, mcpAppsRenderer)
             return
         }
 
@@ -295,22 +290,7 @@ class MCPAppMessageViewHolder(
             binding.btnRestoreFromSplit.setOnClickListener {
                 SplitViewEngine.getInstance().restoreFromSplit(message.id)
             }
-            binding.btnFullscreen.setOnClickListener {
-                isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
-                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
-                MCPAppFullscreenDialog.show(
-                    context = binding.root.context,
-                    appName = appName,
-                    serverId = serverId,
-                    uiUri = uiUri,
-                    instanceId = message.id,
-                    mcpAppsRenderer = mcpAppsRenderer,
-                    originalContainer = binding.webViewContainer,
-                    activity = binding.root.context.findActivity(),
-                    onWebViewDetached = { wv -> onWebViewRestored(wv) },
-                    onFullscreenExited = { isWaitingFullscreenRestore = false }
-                )
-            }
+            wireFullscreenButton(message, serverId, uiUri, mcpAppsRenderer)
             return
         }
 
@@ -1123,5 +1103,37 @@ class MCPAppMessageViewHolder(
             currentRenderer?.destroyWebViewByReference(wv)
         }
         binding.webViewContainer.removeAllViews()
+    }
+
+    /**
+     * Step 4a: 统一的全屏按钮 wiring
+     * 原本在 bind() 的 4 个分支里重复 4 次的 `binding.btnFullscreen.setOnClickListener { ... }` 块
+     * 抽到此处 + 调用 `actions.setOnFullscreenClick`，净减约 50 行重复。
+     */
+    private fun wireFullscreenButton(
+        message: ChatUiMessage,
+        serverId: String,
+        uiUri: String,
+        mcpAppsRenderer: MCPAppsRenderer
+    ) {
+        if (uiUri.isBlank() || serverId.isBlank()) return
+        actions.setOnFullscreenClick {
+            isWaitingFullscreenRestore = true
+            val appName = message.mcpAppToolName
+                ?: message.content.takeIf { it.isNotBlank() }
+                ?: "Interactive App"
+            MCPAppFullscreenDialog.show(
+                context = binding.root.context,
+                appName = appName,
+                serverId = serverId,
+                uiUri = uiUri,
+                instanceId = message.id,
+                mcpAppsRenderer = mcpAppsRenderer,
+                originalContainer = binding.webViewContainer,
+                activity = binding.root.context.findActivity(),
+                onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                onFullscreenExited = { isWaitingFullscreenRestore = false }
+            )
+        }
     }
 }
