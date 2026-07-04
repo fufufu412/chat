@@ -218,7 +218,8 @@
       "Bash(javap -p com/seapeak/docviewer/config/DocType.class)",
       "Bash(ls H:/AndroidDocViewer-main/ 2>&1 | head -20)",
       "Read(//h/AndroidDocViewer-main/**)",
-      "Bash(timeout 120 ./gradlew.bat :app:compileDebugKotlin)"
+      "Bash(timeout 120 ./gradlew.bat :app:compileDebugKotlin)",
+      "Bash(./gradlew :app:compileDebugKotlin --rerun-tasks --no-daemon)"
     ]
   },
   "enabledMcpjsonServers": [

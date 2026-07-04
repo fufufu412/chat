@@ -989,8 +989,13 @@ class MCPAppsRenderer(
         cancelVisualReadyTimeout(info.id)
         // 清理高度调整状态
         heightAdjuster.reset(info.id)
-        // 清理已发送追踪状态
-        sentToolResults[info.serverId]?.remove(info.id)
+        // 清理已发送追踪状态（复合键）
+        val key = WebViewKey(info.serverId, info.uiUri)
+        sentToolResults[key]?.remove(info.id)
+        // 若该 uiUri 下已无活跃 WebView，移除整个 key 防止 Map 无限增长
+        if (sentToolResults[key]?.isEmpty() == true) {
+            sentToolResults.remove(key)
+        }
         // 清理滚动状态
         scrollStateManager.clearFor(info.instanceId)
         // 清理渲染指标
@@ -1509,20 +1514,29 @@ class MCPAppsRenderer(
 
     private val rendererGson = Gson()
 
+    /**
+     * 复合键：精确标识一个 MCP App（serverId + uiUri）。
+     *
+     * 之前用 serverId 单键做缓存/投递，导致同 server 下多个 MCP App 互相串味
+     * （image-search-app 收到 schedule-app 的 result 等）。复合键确保隔离。
+     */
+    private data class WebViewKey(val serverId: String, val uiUri: String)
+
     // R-04: 使用 ConcurrentHashMap 保证线程安全（多协程/多线程访问）
-    private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Map<String, Any?>>>()
+    // 缓存键升级为 WebViewKey：每个 MCP App 独立一份 pending，互不污染
+    private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<WebViewKey, java.util.concurrent.CopyOnWriteArrayList<Map<String, Any?>>>()
 
     /**
-     * 缓存最后一次 toolInput（按 serverId）
+     * 缓存最后一次 toolInput（按 WebViewKey）
      * WebView 不存在时 toolInput 会丢失，需要在 WebView 就绪后补发
      */
-    private val pendingToolInputs = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any?>>()
+    private val pendingToolInputs = java.util.concurrent.ConcurrentHashMap<WebViewKey, Map<String, Any?>>()
 
     /**
-     * 追踪已发送 tool result 的 WebView（serverId -> Set<webViewId>）
-     * 用于多 WebView 场景：同一个 serverId 的缓存结果需要发送给所有 WebView，而不是只发一次就清空
+     * 追踪已发送 tool result 的 WebView（WebViewKey -> Set<webViewId>）
+     * 用于多 WebView 场景：同一 uiUri 下多个实例都收到一次，避免重复发
      */
-    private val sentToolResults = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, Boolean>>()
+    private val sentToolResults = java.util.concurrent.ConcurrentHashMap<WebViewKey, java.util.concurrent.ConcurrentHashMap<String, Boolean>>()
 
     /**
      * WebView 就绪状态：Layer1 + Layer2 + SDK 初始化完成 + 骨架屏淡出完成
@@ -1557,21 +1571,32 @@ class MCPAppsRenderer(
      * 通知 WebView 工具开始执行
      * @param serverId MCP 服务器 ID
      * @param arguments 工具调用参数
+     * @param uiUri UI 资源 URI（可选，传入时按 (serverId, uiUri) 精确定位）
      */
-    fun notifyToolInput(serverId: String, arguments: Map<String, Any?>) {
-        Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}, activeWebViews=${_activeWebViews.value.size}")
+    fun notifyToolInput(serverId: String, arguments: Map<String, Any?>, uiUri: String? = null) {
+        Log.d(TAG, "notifyToolInput: serverId=$serverId, uiUri=$uiUri, arguments=${arguments.keys}, activeWebViews=${_activeWebViews.value.size}")
 
         // 先切到主线程再使用 Choreographer（onToolStart 可能在后台线程回调）
         // 单层 postFrameCallback 已足够对齐 vsync、在当前动画帧之后执行；
         // 双层回调会额外延迟一帧（~16ms），无收益。
         mainHandler.post {
             android.view.Choreographer.getInstance().postFrameCallback {
-                val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
+                val matchingViews = if (uiUri != null) {
+                    _activeWebViews.value.filter { it.serverId == serverId && it.uiUri == uiUri }
+                } else {
+                    _activeWebViews.value.filter { it.serverId == serverId }
+                }
                 Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
                 if (matchingViews.isEmpty()) {
-                    // WebView 还未创建，按 serverId 缓存 toolInput（覆盖之前的，只保留最后一次）
-                    Log.d(TAG, "notifyToolInput: no active WebView, caching input for serverId=$serverId")
-                    pendingToolInputs[serverId] = arguments
+                    // WebView 还未创建，按 (serverId, uiUri) 缓存 toolInput
+                    // uiUri 为 null 时不缓存（与 notifyToolResult 对称）
+                    if (uiUri != null) {
+                        val key = WebViewKey(serverId, uiUri)
+                        Log.d(TAG, "notifyToolInput: no active WebView, caching input for key=($serverId, $uiUri)")
+                        pendingToolInputs[key] = arguments
+                    } else {
+                        Log.d(TAG, "notifyToolInput: no uiUri hint and no active WebView, dropping input (legacy path)")
+                    }
                 } else {
                     matchingViews.forEach { info ->
                         info.bridge.notifyToolInput(arguments)
@@ -1584,12 +1609,15 @@ class MCPAppsRenderer(
     /**
      * 通知 WebView 工具执行结果
      * 只发送成功的结果，失败结果不发送（等待重试或最终失败时不渲染）
-     * 按 serverId 广播到所有对应 WebView
+     * 优先按 (serverId, uiUri) 复合键精确定位到具体 MCP App，避免跨 app 串味
+     *
      * @param serverId MCP 服务器 ID
      * @param invokeResult MCP 工具执行结果
+     * @param uiUri UI 资源 URI（可选，传入时按 (serverId, uiUri) 精确定位；
+     *              传入 null 时按原 serverId 行为广播给同 server 下所有 WebView，向后兼容）
      */
-    fun notifyToolResult(serverId: String, invokeResult: InvokeResult) {
-        Log.d(TAG, "notifyToolResult: serverId=$serverId, success=${invokeResult.success}, activeWebViews=${_activeWebViews.value.size}")
+    fun notifyToolResult(serverId: String, invokeResult: InvokeResult, uiUri: String? = null) {
+        Log.d(TAG, "notifyToolResult: serverId=$serverId, uiUri=$uiUri, success=${invokeResult.success}, activeWebViews=${_activeWebViews.value.size}")
 
         // 构建 CallToolResult 格式
         val callToolResult: Map<String, Any?> = if (invokeResult.success) {
@@ -1623,18 +1651,37 @@ class MCPAppsRenderer(
         }
 
         // 新的 tool result 到来，清除旧的缓存和追踪状态
-        // 这样新结果可以发送给所有 WebView（包括之前已经收到过旧结果的）
-        pendingToolResults.remove(serverId)
-        sentToolResults.remove(serverId)
+        // 精度优化：传入 uiUri 时只清该 key 的缓存；
+        // 未传 uiUri 时清空该 server 下所有 uiUri 的缓存（兼容旧调用方）
+        if (uiUri != null) {
+            val key = WebViewKey(serverId, uiUri)
+            pendingToolResults.remove(key)
+            sentToolResults.remove(key)
+        } else {
+            pendingToolResults.keys.filter { it.serverId == serverId }
+                .forEach { pendingToolResults.remove(it); sentToolResults.remove(it) }
+        }
 
-        // 按 serverId 查找所有匹配的 WebView
-        val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
-        Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size}")
+        // 按 (serverId, uiUri) 复合键查找匹配的 WebView
+        // uiUri 为 null 时降级到原 serverId-only 行为，向后兼容
+        val matchingViews = if (uiUri != null) {
+            _activeWebViews.value.filter { it.serverId == serverId && it.uiUri == uiUri }
+        } else {
+            _activeWebViews.value.filter { it.serverId == serverId }
+        }
+        Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size} (key=${if (uiUri != null) "serverId+uiUri" else "serverId-only"})")
 
         if (matchingViews.isEmpty()) {
-            // WebView 还未创建，按 serverId 缓存
-            Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
-            pendingToolResults.computeIfAbsent(serverId) { java.util.concurrent.CopyOnWriteArrayList() }.add(callToolResult)
+            // WebView 还未创建，按复合键缓存
+            if (uiUri != null) {
+                val key = WebViewKey(serverId, uiUri)
+                Log.d(TAG, "notifyToolResult: no active WebView, caching result for key=($serverId, $uiUri)")
+                pendingToolResults.computeIfAbsent(key) { java.util.concurrent.CopyOnWriteArrayList() }.add(callToolResult)
+            } else {
+                // 旧调用方语义：缓存到每个 uiUri 的 key（覆盖性补发）
+                // 这里保持向后兼容：不缓存，避免越界错发
+                Log.d(TAG, "notifyToolResult: no uiUri hint and no active WebView, dropping result (legacy path)")
+            }
         } else {
             // WebView 已存在，只发送成功的结果
             val isError = callToolResult["isError"] as? Boolean ?: false
@@ -1798,36 +1845,36 @@ class MCPAppsRenderer(
      * @param webViewId WebView ID，用于查找对应的 instanceId
      */
     private fun sendPendingNotificationsIfReady(webViewId: String) {
-        // 通过 webViewId 查找对应的 serverId
+        // 通过 webViewId 查找对应的 serverId + uiUri
         val info = _activeWebViews.value.find { it.id == webViewId } ?: return
-        val serverId = info.serverId
+        val key = WebViewKey(info.serverId, info.uiUri)
 
-        // 检查是否已经发送过给这个 WebView
-        val sentSet = sentToolResults.computeIfAbsent(serverId) { java.util.concurrent.ConcurrentHashMap() }
+        // 检查是否已经发送过给这个 WebView（复合键粒度）
+        val sentSet = sentToolResults.computeIfAbsent(key) { java.util.concurrent.ConcurrentHashMap() }
         if (sentSet.containsKey(webViewId)) {
             Log.d(TAG, "sendPendingNotificationsIfReady: already sent to webViewId=$webViewId, skipping")
             return
         }
 
-        // 先检查是否有缓存的 toolInput
-        val cachedInput = pendingToolInputs[serverId]
-        // 再检查是否有缓存的 toolResult
-        val pending = pendingToolResults[serverId]
+        // 先检查是否有缓存的 toolInput（按 (serverId, uiUri) 复合键）
+        val cachedInput = pendingToolInputs[key]
+        // 再检查是否有缓存的 toolResult（按 (serverId, uiUri) 复合键）
+        val pending = pendingToolResults[key]
 
         if (cachedInput == null && pending.isNullOrEmpty()) {
             // 没有任何缓存需要补发
             return
         }
 
-        Log.d(TAG, "sendPendingNotificationsIfReady: sending cached notifications for serverId=$serverId, webViewId=$webViewId")
+        Log.d(TAG, "sendPendingNotificationsIfReady: sending cached notifications for key=($key), webViewId=$webViewId")
 
         // 1. 先发送缓存的 toolInput（如果有）
         // 这样前端在收到初始状态前先有 start 信号，可以准备好游戏状态
         if (cachedInput != null) {
             info.bridge.notifyToolInput(cachedInput)
-            // toolInput 只需要发一次，发送后清除（所有 WebView 共享同一个 toolInput）
-            pendingToolInputs.remove(serverId)
-            Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-input for serverId=$serverId")
+            // toolInput 只需要发一次，发送后清除（同 uiUri 共享同一个 toolInput）
+            pendingToolInputs.remove(key)
+            Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-input for key=($key)")
         }
 
         // 2. 紧接着发送缓存的 toolResult（如果有）
@@ -1836,13 +1883,13 @@ class MCPAppsRenderer(
             val isError = lastResult["isError"] as? Boolean ?: false
             if (!isError) {
                 info.bridge.notifyToolResult(lastResult)
-                Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-result for serverId=$serverId to webViewId=$webViewId")
+                Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-result for key=($key) to webViewId=$webViewId")
                 // 标记已发送给这个 WebView
                 sentSet[webViewId] = true
             } else {
-                Log.d(TAG, "sendPendingNotificationsIfReady: last result is error, not sending for serverId=$serverId")
+                Log.d(TAG, "sendPendingNotificationsIfReady: last result is error, not sending for key=($key)")
             }
-            // 注意：不再清空 pendingToolResults，让其他 WebView 也能收到
+            // 注意：不再清空 pendingToolResults，让同 uiUri 下其他 WebView 也能收到
         }
     }
 }

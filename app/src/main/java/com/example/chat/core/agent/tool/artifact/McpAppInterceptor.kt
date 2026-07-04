@@ -90,13 +90,18 @@ class McpAppInterceptor @Inject constructor(
             }
         }
 
-        // ── 2. 侧信道推送：将工具结果推送到同 serverId 的已有 WebView ──
-        // 无论 mcpAppUri 是否为空，只要有活跃面板，就推送 notifyToolResult
-        // 让已有面板能据此更新 UI（如 cancelReminder 后刷新列表）
+        // ── 2. 侧信道推送：将工具结果推送到具体 MCP App ──
+        // 精度优化：传入 uiUri 让投递按 (serverId, uiUri) 复合键精确定位，
+        // 避免同 server 下多个 MCP App 互相串味（image-search-app 不会收到 music-search 的 result）。
+        // uiUri 为 null 时降级到原 serverId 广播行为（向后兼容）
         val invokeResult = result.invokeResult ?: buildInvokeResultFromToolExecuteResult(result)
         if (invokeResult != null) {
-            renderer.notifyToolResult(serverId, invokeResult)
-            Log.d(TAG, "Side-channel notifyToolResult: tool=$toolName serverId=$serverId hasInvokeResult=${result.invokeResult != null}")
+            renderer.notifyToolResult(
+                serverId = serverId,
+                invokeResult = invokeResult,
+                uiUri = uiUri,
+            )
+            Log.d(TAG, "Side-channel notifyToolResult: tool=$toolName serverId=$serverId uiUri=$uiUri hasInvokeResult=${result.invokeResult != null}")
         }
 
         return artifactCount

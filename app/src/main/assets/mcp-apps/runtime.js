@@ -3,17 +3,53 @@
 
     console.log('[MCP Apps] Runtime loading...');
 
-    // Host -> Guest 消息桥接
-    // sendToWebView 使用 CustomEvent('mcp-apps-host-message')，需要转发到标准 message 事件
+    // Host -> Guest 消息处理（直接分发响应和通知，不再依赖 message 事件桥接）
+    // 关键设计：直接在 mcp-apps-host-message listener 中分发响应和通知，
+    // 避免 MessageEvent 的 source 字段在某些 Android WebView 版本上的兼容性问题。
+    // 同时保留向后兼容的 message 桥接（用于第三方 SDK）。
     window.addEventListener('mcp-apps-host-message', function(event) {
-        if (event.detail && typeof event.detail === 'object' && event.detail.jsonrpc === '2.0') {
-            console.log('[MCP Apps] Bridging host message to SDK:', JSON.stringify(event.detail));
+        var data = event.detail;
+        if (!data || typeof data !== 'object' || data.jsonrpc !== '2.0') return;
+
+        console.log('[MCP Apps] Host message:', JSON.stringify(data));
+
+        // 响应（有 id）：路由到等待的 promise callback
+        if (data.id && window.__mcpCallbacks && window.__mcpCallbacks[data.id]) {
+            window.__mcpCallbacks[data.id](data);
+            delete window.__mcpCallbacks[data.id];
+            return;
+        }
+
+        // 通知（无 id）：按 method 分发到对应订阅者
+        if (data.method === 'ui/notifications/tool-result') {
+            var params = data.params || {};
+            var listeners = (window.MCPApps && window.MCPApps._toolResultListeners) || [];
+            for (var i = 0; i < listeners.length; i++) {
+                try {
+                    listeners[i](params);
+                } catch (e) {
+                    // 单个 listener 抛错不影响其他 listener
+                    console.error('[MCP Apps] onToolResult listener error:', e);
+                }
+            }
+        }
+    });
+
+    // 向后兼容：也通过 message 事件分发（部分 SDK 依赖此路径）
+    // 这是冗余分发，listener 内部通过 id / method 区分响应和通知
+    window.addEventListener('mcp-apps-host-message', function(event) {
+        var data = event.detail;
+        if (!data || typeof data !== 'object' || data.jsonrpc !== '2.0') return;
+        try {
             var syntheticEvent = new MessageEvent('message', {
-                data: event.detail,
+                data: data,
                 origin: '__MCP_APPS_ORIGIN__',
-                source: window  // SDK 需要 source === window 才会接受消息
+                source: window
             });
             window.dispatchEvent(syntheticEvent);
+        } catch (e) {
+            // 某些 WebView 版本对 MessageEvent source 字段校验严格，
+            // 失败时不影响主路径（已经在上面直接处理了）
         }
     });
 
@@ -36,14 +72,18 @@
     };
 
     // 监听来自 Host 的消息（响应和通知）
+    // 关键：直接在 mcp-apps-host-message listener 中处理响应和通知，
+    // 不再依赖 message 事件桥接（MessageEvent source 字段在某些 WebView 版本有兼容性问题）
+    // message listener 保留作为向后兼容层（其他 SDK 可能依赖）
     window.addEventListener('message', function(event) {
-        // 只处理来自 Host 的消息
+        // 只处理来自 Host 的消息（向后兼容）
         if (event.data && typeof event.data === 'object' && event.data.jsonrpc === '2.0') {
-            console.log('[MCP Apps] Received from host:', JSON.stringify(event.data));
-            // 分发到等待的回调
-            if (event.data.id && window.__mcpCallbacks && window.__mcpCallbacks[event.data.id]) {
-                window.__mcpCallbacks[event.data.id](event.data);
-                delete window.__mcpCallbacks[event.data.id];
+            var data = event.data;
+            console.log('[MCP Apps] Received from host:', JSON.stringify(data));
+
+            if (data.id && window.__mcpCallbacks && window.__mcpCallbacks[data.id]) {
+                window.__mcpCallbacks[data.id](data);
+                delete window.__mcpCallbacks[data.id];
             }
         }
     });
@@ -60,6 +100,57 @@
     window.MCPApps = {
         _callbacks: {},
         _requestId: 0,
+        // 工具结果订阅器列表：每个回调签名 (callToolResult) => void
+        // callToolResult 形如 { content: [...], structuredContent?: {...}, isError?: boolean }
+        _toolResultListeners: [],
+
+        /**
+         * 订阅 host 推送的工具结果通知。
+         *
+         * 适用场景：当 LLM 在 WebView 之外通过 executeScript 等工具执行后，
+         * host 会通过侧信道（ui/notifications/tool-result）把结果推送到本 WebView。
+         * WebView 内的 HTML 通过本 API 订阅后即可拿到结果做渲染。
+         *
+         * 与 callTool 的区别：
+         * - callTool 主动发起请求，等待 JSON-RPC 响应（带 id）
+         * - onToolResult 被动接收通知（无 id），由 host 主动推送
+         *
+         * 多次注册会按注册顺序全部触发；任意一个抛错不影响其他。
+         *
+         * @param {(callToolResult: {content: Array, structuredContent?: object, isError?: boolean}) => void} callback
+         * @returns {() => void} 取消订阅的函数
+         */
+        onToolResult: function(callback) {
+            if (typeof callback !== 'function') {
+                console.warn('[MCPApps] onToolResult expects a function');
+                return function() {};
+            }
+            window.MCPApps._toolResultListeners.push(callback);
+            var idx = window.MCPApps._toolResultListeners.length - 1;
+            return function off() {
+                var arr = window.MCPApps._toolResultListeners;
+                var pos = arr.indexOf(callback);
+                if (pos >= 0) arr.splice(pos, 1);
+            };
+        },
+
+        /**
+         * 通知 host：renderer 已就绪，可以补发"上一次"的工具结果。
+         *
+         * 作用：在四层 ready 状态机（Layer1 像素绘制 + Layer2 JS rAF + SDK 初始化 + 骨架屏淡出）
+         * 全部就绪的兜底之上，让 HTML 在 onToolResult listener 注册后主动 ack 一次。
+         * host 端收到此 ack 会立即补发缓存的最新 tool result，避免极端时序下 listener 已注册
+         * 但 host 端的 sendPendingNotificationsIfReady 早一帧触发的竞态。
+         */
+        notifyRendererReady: function() {
+            if (window.MCPAppsHost && window.MCPAppsHost.postMessage) {
+                window.MCPAppsHost.postMessage(JSON.stringify({
+                    jsonrpc: '2.0',
+                    method: 'ui/notifications/renderer-ready',
+                    params: { timestamp: Date.now() }
+                }));
+            }
+        },
 
         // 调用 MCP 工具
         // 修复：解构后调用时 `this` 不指向 window.MCPApps，改为通过 window.MCPApps 引用自增计数
@@ -142,6 +233,40 @@
             window.__MCP_SCROLL_MANAGER__.restore(jsonString, options || {});
         }
     };
+
+    // ===== 通知 host：Runtime 已就绪 =====
+    // 关键修复：runtime.js 完成 MCPApps API 定义后，立即发 ui/notifications/initialized 通知，
+    // 让 host 端的 markSdkInitialized 状态被设置，从而触发 sendPendingNotificationsIfReady
+    // 补发缓存的 toolInput / toolResult 通知到本 WebView。
+    //
+    // 时序：
+    //   1. host 缓存 toolResult（WebView 还没 ready 时）
+    //   2. WebView onPageFinished → markSkeletonFadedOut（layer1+layer2 都在等 sdkInitialized）
+    //   3. runtime.js IIFE 执行到此处，发 initialized 通知 → markSdkInitialized
+    //   4. 4 层 ready 满足 → sendPendingNotificationsIfReady → 应用缓存结果
+    //
+    // 同时也发 ui/initialize 走完整协议（host 会回包，UI 端不依赖响应）。
+    (function notifyInitialized() {
+        try {
+            if (window.MCPAppsHost && window.MCPAppsHost.postMessage) {
+                // 1) SDK 初始化请求：让 host 走标准初始化响应（host 自动响应，UI 端不阻塞）
+                window.MCPAppsHost.postMessage(JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 'init-' + Date.now(),
+                    method: 'ui/initialize',
+                    params: {}
+                }));
+                // 2) 初始化完成通知：触发 markSdkInitialized，解锁四层 ready 状态机
+                window.MCPAppsHost.postMessage(JSON.stringify({
+                    jsonrpc: '2.0',
+                    method: 'ui/notifications/initialized',
+                    params: { initialized: true, timestamp: Date.now() }
+                }));
+            }
+        } catch (e) {
+            // 静默失败：host 端已有 VISUAL_READY_TIMEOUT_MS 兜底
+        }
+    })();
 
     // ========== 滚动状态管理器 ==========
     (function() {

@@ -105,7 +105,7 @@ class AutoScrollController(
      * 即时滚动一次 + 延迟修正一次（处理图片/GIF 异步加载导致的高度变化）。
      * 相比旧方案（双重 post + 3 次 postDelayed），减少了延迟次数和总等待时间。
      */
-    private fun scrollToBottom() {
+    fun scrollToBottom() {
         val lm = layoutManager ?: return
         val itemCount = recyclerView.adapter?.itemCount ?: 0
         if (itemCount == 0) return

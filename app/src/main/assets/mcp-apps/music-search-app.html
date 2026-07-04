@@ -73,7 +73,7 @@
             return;
         }
 
-        const { callTool } = window.MCPApps;
+        const { callTool, onToolResult } = window.MCPApps;
 
         // ─── DOM 引用 ───
         const statusEl = document.getElementById('status');
@@ -147,6 +147,29 @@
             }).join('');
         }
 
+        // ─── 抽取 text content（callTool 响应 / onToolResult 推送都用同一形状）──
+        function extractText(result) {
+            if (!result || !Array.isArray(result.content)) return '';
+            for (const c of result.content) {
+                if (c && c.type === 'text' && typeof c.text === 'string') return c.text;
+            }
+            return '';
+        }
+
+        // ─── 统一渲染入口：WebView 内主动搜索 与 host 侧信道推送 都走这里 ───
+        function applyResult(result) {
+            const text = extractText(result);
+            const parsed = parseMarkdownResults(text);
+            if (parsed.items.length === 0) {
+                // 既无 markdown 链接，就要回退 —— 显示原始文本
+                setStatus(parsed.query ? '「' + parsed.query + '」' + (text.includes('未找到') ? '未找到相关歌曲' : '无结构化结果') : '无结果', text.includes('未找到'));
+            } else {
+                setStatus('为「' + parsed.query + '」找到 ' + parsed.items.length + ' 条结果');
+            }
+            renderResults(parsed);
+            return parsed;
+        }
+
         // ─── 调用脚本（形态 A：直接 callTool("executeScript", …)）──
         async function runSearch(rawQuery) {
             const q = String(rawQuery || '').trim();
@@ -167,27 +190,7 @@
                     script: 'music_search.py',
                     args: argsJson
                 });
-
-                // MCP 标准响应：{ content: [{type:"text", text:"..."}], structuredContent?, uiResource? }
-                // 形态 A 阶段 result.content[0].text 是脚本输出（被 formatOutcome 清洗过的 `<output>` 摘要）
-                let text = '';
-                if (result && Array.isArray(result.content)) {
-                    for (const c of result.content) {
-                        if (c && c.type === 'text' && typeof c.text === 'string') {
-                            text = c.text;
-                            break;
-                        }
-                    }
-                }
-
-                const parsed = parseMarkdownResults(text);
-                if (parsed.items.length === 0) {
-                    // 既无 markdown 链接，就要回退 —— 显示原始文本
-                    setStatus(parsed.query ? '「' + parsed.query + '」' + (text.includes('未找到') ? '未找到相关歌曲' : '无结构化结果') : '无结果', text.includes('未找到'));
-                } else {
-                    setStatus('为「' + parsed.query + '」找到 ' + parsed.items.length + ' 条结果');
-                }
-                renderResults(parsed);
+                applyResult(result);
             } catch (err) {
                 setStatus('搜索失败: ' + (err && err.message ? err.message : String(err)), true);
                 renderResults({ query: q, items: [] });
@@ -207,6 +210,21 @@
                 runSearch(queryInput.value);
             }
         });
+
+        // ─── 订阅 host 推送的 tool-result（外部 LLM 调用 executeScript 走此路径）──
+        // 与 WebView 内主动搜索（callTool）走同一渲染入口 applyResult，保证 UI 行为一致
+        if (typeof onToolResult === 'function') {
+            onToolResult(applyResult);
+        } else {
+            // 兜底兼容：旧版 runtime.js 没有 onToolResult API 时，自己监听 message 事件
+            // 仅订阅 ui/notifications/tool-result 通知，不影响其它消息流
+            window.addEventListener('message', function(e) {
+                const msg = e && e.data;
+                if (msg && msg.method === 'ui/notifications/tool-result' && msg.params) {
+                    applyResult(msg.params);
+                }
+            });
+        }
 
         // 自动聚焦
         queryInput.focus();

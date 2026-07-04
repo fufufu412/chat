@@ -125,7 +125,23 @@ class MessageListController(
         // 注册 AdapterDataObserver：检测新消息插入，驱动自动滚动
         adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
             override fun onItemRangeInserted(positionStart: Int, itemCount: Int) {
-                asc.onItemsInserted(positionStart, itemCount)
+                // MCP App 卡片比较特殊：通常在 LLM 思考阶段就创建（先于最终回复），
+                // 此时如果用户不在底部，会被 badge 提示但用户可能不会注意到。
+                // 修复：检测新插入项中是否包含 MCP_APP 类型卡片，
+                //       如果是则**强制**滚动到底部，让用户看到"工具调用即显示"的效果。
+                val hasMcpApp = run {
+                    val endIndex = (positionStart + itemCount).coerceAtMost(adapter.itemCount)
+                    for (i in positionStart until endIndex) {
+                        val type = runCatching { adapter.getItemViewType(i) }.getOrNull()
+                        if (type == 8 /* VIEW_TYPE_MCP_APP = 8 */) return@run true
+                    }
+                    false
+                }
+                if (hasMcpApp) {
+                    asc.scrollToBottom()
+                } else {
+                    asc.onItemsInserted(positionStart, itemCount)
+                }
             }
         })
 
