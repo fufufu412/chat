@@ -1068,7 +1068,7 @@ class MCPAppsRenderer(
                 // 从全屏容器移出
                 currentContainer?.removeView(webView)
 
-                // 重置缩放设置（与 MCPAppFloatingView.detachWebView 一致）
+                // 重置缩放设置（与嵌入式模式一致）
                 webView.settings.apply {
                     setSupportZoom(false)
                     builtInZoomControls = false

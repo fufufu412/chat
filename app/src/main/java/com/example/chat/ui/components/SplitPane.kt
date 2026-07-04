@@ -20,7 +20,6 @@ import com.example.chat.R
  * 分屏面板
  *
  * 单个分屏面板，包含 Chrome 风格 Header + WebView 容器。
- * 与 MCPAppFloatingView 的区别：无拖拽手柄、无调整大小手柄、无固定按钮
  * （位置和大小由 SplitViewContainer 管理）
  */
 @SuppressLint("ViewConstructor")

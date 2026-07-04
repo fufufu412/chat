@@ -9,7 +9,7 @@ import com.example.chat.ui.chat.adapter.TypingMessageViewHolder
 /**
  * 终端悬浮窗状态管理器（单例）
  *
- * 设计：参考 MCPAppFloatingManager
+ * 设计：
  * - 不移动 terminalCard（避免 ConstraintLayout.LayoutParams ↔ FrameLayout.LayoutParams 类型问题）
  * - 悬浮时由 TypingMessageViewHolder 隐藏 terminalCard 并创建独立的悬浮窗
  * - 悬浮窗与 terminalCard 共享同一份 streamLog，TypingMessageViewHolder 同时渲染两边
