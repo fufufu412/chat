@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.chat.core.agent.tool.ToolStructuredResult
 import com.example.chat.core.protocol.MCPTool
+import com.example.chat.core.protocol.McpServerBoundary
 import com.example.chat.core.protocol.ToolMeta
 import com.example.chat.core.protocol.UIReference
 import com.example.chat.core.protocol.UIResource
@@ -40,7 +41,7 @@ class LocalMCPServer @Inject constructor(
     @ApplicationContext private val context: Context,
     private val llmProviderFactory: LLMProviderFactory,
     private val preferencesStorage: PreferencesStorage
-) {
+) : McpServerBoundary {
     companion object {
         const val SERVER_ID = "local"
         const val SERVER_NAME = "本地工具"
@@ -48,8 +49,8 @@ class LocalMCPServer @Inject constructor(
     }
 
     /** 实例属性：MCPManager 通过此 serverId 注册 handler 与查找工具 */
-    val serverId: String = SERVER_ID
-    val name: String = SERVER_NAME
+    override val serverId: String = SERVER_ID
+    override val name: String = SERVER_NAME
 
     private val gson = Gson()
 
@@ -59,7 +60,7 @@ class LocalMCPServer @Inject constructor(
      * 工具元数据（description、mcpAppUri）全部从 KSP 生成的注册表读取，
      * 唯一的声明源是 @ToolMethod 注解，此处不维护任何硬编码。
      */
-    fun getToolDefinitions(): List<MCPTool> = GeneratedToolRegistryBridge.methodToClass.keys.map { toolName ->
+    override fun getToolDefinitions(): List<MCPTool> = GeneratedToolRegistryBridge.methodToClass.keys.map { toolName ->
         val displayInfo = GeneratedToolRegistryBridge.displayInfo[toolName]
         val appUri = GeneratedToolRegistryBridge.mcpAppUri[toolName]
         MCPTool(
@@ -80,7 +81,7 @@ class LocalMCPServer @Inject constructor(
      *
      * 资源 ID 不需要带 .html 后缀（内部自动追加，与 MCP App 规范保持 UI 友好）。
      */
-    suspend fun readResource(uri: String): UIResource? = withContext(Dispatchers.IO) {
+    override suspend fun readResource(uri: String): UIResource? = withContext(Dispatchers.IO) {
         val prefix = LocalUIResources.PREFIX
         if (!uri.startsWith(prefix)) {
             Log.w(TAG, "readResource: 不支持的 URI scheme: $uri")
@@ -121,7 +122,7 @@ class LocalMCPServer @Inject constructor(
      *   structured 字段放进 structuredContent
      * - 错误返回 InvokeResult(success=false, error=msg)
      */
-    suspend fun invokeTool(toolName: String, arguments: Map<String, Any?>): com.example.chat.core.protocol.InvokeResult {
+    override suspend fun invokeTool(toolName: String, arguments: Map<String, Any?>): com.example.chat.core.protocol.InvokeResult {
         val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory, preferencesStorage)
         val toolResult = toolCenter.callByMethodNameSuspend(toolName, arguments, roleId = null)
         return when (toolResult) {

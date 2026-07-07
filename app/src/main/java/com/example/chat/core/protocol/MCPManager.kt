@@ -53,8 +53,9 @@ class MCPManager @Inject constructor(
 
     private val localToolHandlers = ConcurrentHashMap<String, suspend (toolName: String, arguments: Map<String, Any?>) -> InvokeResult>()
 
-    /** 进程内 MCP Server 注册表（让本地工具复用 MCP App 渲染管线）。 */
-    private val localMCPServers = ConcurrentHashMap<String, LocalMCPServer>()
+    /** 进程内 MCP Server 注册表（让本地工具复用 MCP App 渲染管线）。
+     *  阶段 4 Layer 2：依赖 [McpServerBoundary] 接口，未来 RemoteMCPServer 同样实现 */
+    private val localMCPServers = ConcurrentHashMap<String, McpServerBoundary>()
 
     // 游戏级 sessionId 缓存（应用层状态，与 HTTP transport session 无关）
     private val gameSessions = ConcurrentHashMap<String, String>()
@@ -96,7 +97,7 @@ class MCPManager @Inject constructor(
      * 3. 工具元数据合并到 [availableTools]（uniqueId 形式："<serverId>:<toolName>"）
      * 4. 连接状态设为 [ConnectionState.Connected]（本地无需握手）
      */
-    fun registerLocalMCPServer(server: LocalMCPServer) {
+    fun registerLocalMCPServer(server: McpServerBoundary) {
         localMCPServers[server.serverId] = server
         registerLocalToolHandler(server.serverId) { toolName, args ->
             server.invokeTool(toolName, args)
