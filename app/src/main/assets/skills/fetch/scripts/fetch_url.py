@@ -8,8 +8,10 @@ P1 协议化重构:--json 路径走 emit() 双通道输出
 """
 import argparse
 import html
+import ipaddress
 import json
 import re
+import socket
 import subprocess
 import sys
 import urllib.parse
@@ -266,18 +268,82 @@ def format_text(result: dict) -> str:
 
 
 def validate_url(url: str) -> str:
-    """验证并规范化 URL"""
+    """验证并规范化 URL（包含 SSRF 防护）
+
+    阶段 2.3 SSRF 防护：
+    1. 强制 HTTPS（拒绝明文 HTTP，防中间人 + 路径嗅探）
+    2. 解析后主机名做内网 IP 拒绝（host 部分可能是 IP 字面量或域名）
+    3. 解析后主机名做 DNS 解析，对解析结果 IP 也做内网拒绝（防 DNS rebinding 提前拦截）
+    """
     url = url.strip()
     if not url:
         raise ValueError("URL 不能为空")
-    # 自动补全协议
-    if not url.startswith(("http://", "https://")):
+    # 强制 HTTPS（不再自动补全为 https://，直接拒绝 http://）
+    if url.startswith("http://"):
+        raise ValueError("URL 必须使用 HTTPS，不允许明文 HTTP")
+    if not url.startswith("https://"):
         url = "https://" + url
     # 基本格式校验
     parsed = urllib.parse.urlparse(url)
     if not parsed.netloc:
         raise ValueError("URL 格式无效，缺少域名")
+    # 阶段 2.3: 主机名 IP 字面量拒绝（解析到内网/loopback/link-local 直接拒绝）
+    hostname = parsed.hostname  # urllib 已处理 IDN/punycode/port
+    if hostname:
+        # 情况 A：主机名本身是 IP 字面量
+        if _is_forbidden_ip_literal(hostname):
+            raise ValueError(f"URL 主机名被拒绝（内网/loopback/link-local）: {hostname}")
+        # 情况 B：主机名是域名，DNS 解析后检查（防 DNS rebinding 提前拦截）
+        try:
+            resolved_ips = socket.getaddrinfo(hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+        except socket.gaierror as e:
+            raise ValueError(f"URL 域名解析失败: {e}")
+        for family, _, _, _, sockaddr in resolved_ips:
+            ip = sockaddr[0]
+            if _is_forbidden_ip(family, ip):
+                raise ValueError(f"URL 域名解析到内网/loopback/link-local: {hostname} -> {ip}")
     return url
+
+
+def _is_forbidden_ip_literal(host: str) -> bool:
+    """检查 IP 字面量是否在内网/loopback/link-local 黑名单中"""
+    # IPv4
+    try:
+        packed = ipaddress.IPv4Address(host)
+        return _is_forbidden_ip(socket.AF_INET, str(packed))
+    except ipaddress.AddressValueError:
+        pass
+    # IPv6（含 IPv4-mapped IPv6，如 ::ffff:127.0.0.1）
+    try:
+        packed = ipaddress.IPv6Address(host)
+        # 拆出 IPv4 部分（如有）
+        if packed.ipv4_mapped:
+            return _is_forbidden_ip(socket.AF_INET, str(packed.ipv4_mapped))
+        return _is_forbidden_ip(socket.AF_INET6, str(packed))
+    except ipaddress.AddressValueError:
+        pass
+    return False
+
+
+def _is_forbidden_ip(family, ip: str) -> bool:
+    """检查 IP 是否在 SSRF 黑名单中"""
+    try:
+        addr = ipaddress.ip_address(ip)
+        # 1. loopback (127.0.0.0/8, ::1)
+        if addr.is_loopback:
+            return True
+        # 2. private (RFC1918: 10/8, 172.16/12, 192.168/16, fc00::/7)
+        if addr.is_private:
+            return True
+        # 3. link-local (169.254/16, fe80::/10) — 关键：拦截云元数据 169.254.169.254
+        if addr.is_link_local:
+            return True
+        # 4. reserved / multicast / unspecified
+        if addr.is_reserved or addr.is_multicast or addr.is_unspecified:
+            return True
+        return False
+    except ValueError:
+        return True  # 解析失败也拒绝（保守策略）
 
 
 def main():
