@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  骨架框变体：莫兰迪灰蓝（dusty blue / dusk）
+  - #C2C8D0 → #ADB5BE → #929AA4：含灰调的蓝色，温润静谧
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="0"
+        android:startColor="#C2C8D0"
+        android:centerColor="#ADB5BE"
+        android:endColor="#929AA4"
+        android:type="linear" />
+    <corners android:radius="6dp" />
+</shape>

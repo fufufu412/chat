@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 麦克风简笔画 - 语音 section -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,2a3,3 0 0,0 -3,3v5a3,3 0 0,0 6,0V5a3,3 0 0,0 -3,-3z" />
+    <path
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M8,11c0,2.21 1.79,4 4,4s4,-1.79 4,-4" />
+    <path
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,15v5" />
+    <path
+        android:strokeColor="#374151"
+        android:strokeWidth="1.8"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M9,20h6" />
+</vector>

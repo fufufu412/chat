@@ -5,7 +5,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFFF">
+    android:background="@color/background">
 
     <!-- Main Content: LinearLayout for vertical arrangement -->
     <LinearLayout
@@ -13,20 +13,18 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top Bar -->
+        <!-- Top Bar - Modern flat style with bottom divider -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
-            android:layout_height="60dp"
-            android:layout_marginTop="24dp"
-            android:background="#FFFFFF"
+            android:layout_height="wrap_content"
+            android:background="@color/background"
             android:paddingHorizontal="16dp">
 
-            <!-- 返回按钮（左侧） -->
             <ImageButton
                 android:id="@+id/btnBack"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/miku_icon_button_bg"
                 android:contentDescription="返回"
                 android:padding="10dp"
@@ -34,7 +32,7 @@
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:tint="#000000" />
+                app:tint="#333333" />
 
             <TextView
                 android:id="@+id/textRoleName"
@@ -42,10 +40,8 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-medium"
                 android:text="Miku"
-                android:textColor="#000000"
-                android:textSize="18sp"
-                android:focusable="true"
-                android:clickable="true"
+                android:textColor="#333333"
+                android:textSize="17sp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toStartOf="@id/btnRoleSettings"
                 app:layout_constraintStart_toEndOf="@id/btnBack"
@@ -57,30 +53,28 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif"
                 android:textColor="@color/miku_text_secondary"
-                android:textSize="14sp"
+                android:textSize="13sp"
                 android:visibility="gone"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toStartOf="@id/btnRoleSettings"
                 app:layout_constraintStart_toEndOf="@id/btnBack"
                 app:layout_constraintTop_toTopOf="parent" />
 
-            <!-- 音色设置按钮（右侧靠边框） -->
             <ImageButton
                 android:id="@+id/btnRoleSettings"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/miku_icon_button_bg"
                 android:contentDescription="音色设置"
                 android:padding="10dp"
-                android:src="@drawable/ic_settings"
+                android:src="@drawable/ic_more_horiz"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintTop_toTopOf="parent"
-                app:tint="#000000" />
+                app:tint="#333333" />
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- 错误横幅：显示当前 uiError，没有时 gone，不占空间 -->
         <com.example.chat.ui.chat.widget.ErrorBannerView
             android:id="@+id/errorBanner"
             android:layout_width="match_parent"
@@ -89,142 +83,121 @@
             android:layout_marginTop="8dp"
             android:visibility="gone" />
 
-        <!-- Messages RecyclerView -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerMessages"
+        <!-- Messages RecyclerView Container - wraps RecyclerView + New Message Badge -->
+        <FrameLayout
+            android:id="@+id/messagesContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:clipToPadding="false"
-            android:paddingHorizontal="10dp"
-            android:paddingTop="0dp"
-            android:paddingBottom="0dp"
-            android:alpha="0" />
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
-        <!-- Speaking Indicator -->
-        <View
-            android:id="@+id/speakingIndicator"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:layout_gravity="end"
-            android:layout_marginEnd="10dp"
-            android:layout_marginBottom="4dp"
-            android:background="@drawable/miku_dot_green"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <!-- Voice Indicator -->
-        <View
-            android:id="@+id/voiceIndicator"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:layout_gravity="start"
-            android:layout_marginStart="10dp"
-            android:layout_marginBottom="4dp"
-            android:background="@drawable/miku_dot_pink"
-            android:visibility="gone"
-            tools:visibility="visible" />
-
-        <!-- Tools Panel - Modern glass card -->
-        <LinearLayout
-            android:id="@+id/toolsContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/miku_card_modern"
-            android:elevation="4dp"
-            android:orientation="vertical"
-            android:padding="16dp"
-            android:visibility="gone"
-            tools:visibility="visible">
-
-            <LinearLayout
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerMessages"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingHorizontal="8dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp"
+                android:alpha="0" />
+
+            <!-- 新消息提示 Badge -->
+            <LinearLayout
+                android:id="@+id/badgeNewMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_gravity="bottom|end"
+                android:layout_marginEnd="16dp"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_new_message_badge"
+                android:clickable="true"
+                android:elevation="4dp"
+                android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_arrow_down"
+                    app:tint="@color/miku_primary" />
 
                 <TextView
-                    android:layout_width="0dp"
+                    android:id="@+id/textNewMessageCount"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
                     android:fontFamily="sans-serif-medium"
-                    android:text="可用工具"
-                    android:textColor="@color/primary"
-                    android:textSize="14sp" />
-
-                <ImageButton
-                    android:id="@+id/btnRefreshTools"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:background="@drawable/miku_button_secondary_modern"
-                    android:contentDescription="Refresh Tools"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_refresh"
-                    app:tint="#000000" />
-            </LinearLayout>
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipGroupTools"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:singleSelection="false" />
-
-        </LinearLayout>
-
-        <!-- Tool Calls Panel - 现代卡片效果 -->
-        <LinearLayout
-            android:id="@+id/toolCallsContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/miku_card_modern"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:visibility="gone"
-            tools:visibility="visible">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="🔧 工具调用"
                     android:textColor="@color/miku_primary"
                     android:textSize="13sp" />
-
-                <ProgressBar
-                    android:id="@+id/toolCallsProgress"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:indeterminateTint="@color/miku_primary" />
             </LinearLayout>
+        </FrameLayout>
 
-            <LinearLayout
-                android:id="@+id/toolCallsList"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="vertical" />
-
-        </LinearLayout>
-
-        <!-- Image Preview + Input Container -->
+        <!-- Input Area Container -->
         <LinearLayout
             android:id="@+id/inputAreaContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="#FFFFFF"
             android:orientation="vertical">
+
+            <!-- 图片预览（放在模型信息栏上方，避免增减图片时下方元素上下移动） -->
+            <FrameLayout android:id="@+id/imagePreviewContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerImagePreview" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="10dp" />
+            </FrameLayout>
+
+            <!-- 文件预览（放在模型信息栏上方，避免增减文件时下方元素上下移动） -->
+            <FrameLayout android:id="@+id/filePreviewContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone">
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerFilePreview" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="10dp" />
+            </FrameLayout>
+
+            <!-- 上下文窗口信息条（左右分布） -->
+            <LinearLayout
+                android:id="@+id/contextWindowInfoBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="2dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <!-- 模型信息（左侧） -->
+                <TextView
+                    android:id="@+id/textModelInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:singleLine="true" />
+
+                <!-- 弹性空间 -->
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- 上下文窗口（右侧） -->
+                <TextView
+                    android:id="@+id/textContextWindowInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:singleLine="true" />
+            </LinearLayout>
+
+            <!-- 占位圆环，保持 ID 兼容 -->
+            <View
+                android:id="@+id/contextWindowRing"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
 
             <!-- Quote Preview -->
             <androidx.constraintlayout.widget.ConstraintLayout
@@ -233,112 +206,17 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/miku_quote_bg"
                 android:padding="12dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <View
-                    android:id="@+id/quoteIndicator"
-                    android:layout_width="3dp"
-                    android:layout_height="0dp"
-                    android:background="@color/miku_primary"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
-
-                <TextView
-                    android:id="@+id/textQuoteSender"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:maxLines="1"
-                    android:textColor="@color/miku_primary"
-                    android:textSize="13sp"
-                    app:layout_constraintEnd_toStartOf="@id/btnRemoveQuote"
-                    app:layout_constraintStart_toEndOf="@id/quoteIndicator"
-                    app:layout_constraintTop_toTopOf="parent"
-                    tools:text="用户" />
-
-                <TextView
-                    android:id="@+id/textQuoteContent"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:textColor="@color/miku_text_secondary"
-                    android:textSize="13sp"
-                    app:layout_constraintEnd_toStartOf="@id/btnRemoveQuote"
-                    app:layout_constraintStart_toEndOf="@id/quoteIndicator"
-                    app:layout_constraintTop_toBottomOf="@id/textQuoteSender"
-                    tools:text="这是一条被引用的消息内容" />
-
-                <ImageButton
-                    android:id="@+id/btnRemoveQuote"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:background="@drawable/miku_icon_button_bg"
-                    android:contentDescription="Remove Quote"
-                    android:padding="4dp"
-                    android:src="@drawable/ic_close"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintTop_toTopOf="parent"
-                    app:tint="@color/miku_text_secondary" />
-
+                android:visibility="gone">
+                <View android:id="@+id/quoteIndicator" android:layout_width="3dp" android:layout_height="0dp" android:background="@color/miku_primary" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
+                <TextView android:id="@+id/textQuoteSender" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:textColor="@color/miku_primary" android:textSize="13sp" app:layout_constraintEnd_toStartOf="@id/btnRemoveQuote" app:layout_constraintStart_toEndOf="@id/quoteIndicator" app:layout_constraintTop_toTopOf="parent" />
+                <TextView android:id="@+id/textQuoteContent" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_marginTop="2dp" android:ellipsize="end" android:maxLines="2" android:textColor="@color/miku_text_secondary" android:textSize="13sp" app:layout_constraintEnd_toStartOf="@id/btnRemoveQuote" app:layout_constraintStart_toEndOf="@id/quoteIndicator" app:layout_constraintTop_toBottomOf="@id/textQuoteSender" />
+                <ImageButton android:id="@+id/btnRemoveQuote" android:layout_width="28dp" android:layout_height="28dp" android:background="@drawable/miku_icon_button_bg" android:padding="4dp" android:src="@drawable/ic_close" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" app:tint="@color/miku_text_secondary" />
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Image Preview Container -->
-            <androidx.constraintlayout.widget.ConstraintLayout
-                android:id="@+id/imagePreviewContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="#FFFFFF"
-                android:padding="10dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/recyclerImagePreview"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
-
-            </androidx.constraintlayout.widget.ConstraintLayout>
-
-            <!-- File Preview Container -->
-            <androidx.constraintlayout.widget.ConstraintLayout
-                android:id="@+id/filePreviewContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="#FFFFFF"
-                android:padding="10dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/recyclerFilePreview"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    app:layout_constraintBottom_toBottomOf="parent"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
-
-            </androidx.constraintlayout.widget.ConstraintLayout>
-
-            <!-- Input Container -->
             <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/inputContainer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#FFFFFF"
                 android:padding="10dp">
 
                 <ImageButton
@@ -346,13 +224,12 @@
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@null"
-                    android:contentDescription="Attach"
                     android:padding="10dp"
                     android:src="@drawable/ic_add"
                     app:layout_constraintBottom_toBottomOf="@id/editTextInput"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="@id/editTextInput"
-                    app:tint="#000000" />
+                    app:tint="#666666" />
 
                 <EditText
                     android:id="@+id/editTextInput"
@@ -364,16 +241,20 @@
                     android:inputType="textMultiLine|textCapSentences"
                     android:maxLines="4"
                     android:minLines="1"
-                    android:padding="14dp"
+                    android:padding="12dp"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_hint"
-                    android:textSize="15sp"
+                    android:textColorHighlight="@android:color/transparent"
+                    android:textCursorDrawable="@drawable/cursor_morandi_green"
+                    android:textSelectHandle="@drawable/text_select_handle_left"
+                    android:textSelectHandleLeft="@drawable/text_select_handle_left"
+                    android:textSelectHandleRight="@drawable/text_select_handle_right"
+                    android:textSize="16sp"
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toStartOf="@id/buttonsContainer"
                     app:layout_constraintStart_toEndOf="@id/btnAttachImage"
                     app:layout_constraintTop_toTopOf="parent" />
 
-                <!-- 语音输入容器 - 语音模式下显示 -->
                 <FrameLayout
                     android:id="@+id/voiceInputContainer"
                     android:layout_width="0dp"
@@ -385,18 +266,9 @@
                     app:layout_constraintEnd_toStartOf="@id/buttonsContainer"
                     app:layout_constraintStart_toEndOf="@id/btnAttachImage"
                     app:layout_constraintTop_toTopOf="parent">
-
-                    <TextView
-                        android:id="@+id/textVoiceHint"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:gravity="center"
-                        android:text="按住录音"
-                        android:textColor="@color/text_hint"
-                        android:textSize="15sp" />
+                    <TextView android:id="@+id/textVoiceHint" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="按住 说话" android:textColor="@color/text_hint" android:textSize="15sp" />
                 </FrameLayout>
 
-                <!-- 右侧按钮容器：语音/扬声器 或 发送按钮 -->
                 <FrameLayout
                     android:id="@+id/buttonsContainer"
                     android:layout_width="wrap_content"
@@ -410,26 +282,14 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
-
-                        <ImageButton
-                            android:id="@+id/btnVoice"
-                            android:layout_width="44dp"
-                            android:layout_height="44dp"
-                            android:background="@null"
-                            android:contentDescription="Voice"
-                            android:padding="10dp"
-                            android:src="@drawable/ic_mic"
-                            app:tint="#000000" />
-
-                        <ImageButton
-                            android:id="@+id/btnSpeaker"
-                            android:layout_width="44dp"
-                            android:layout_height="44dp"
-                            android:background="@null"
-                            android:contentDescription="Text to Speech"
-                            android:padding="10dp"
-                            android:src="@drawable/ic_speaker"
-                            app:tint="#000000" />
+                        <FrameLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
+                            <ImageButton android:id="@+id/btnVoice" android:layout_width="44dp" android:layout_height="44dp" android:background="@null" android:padding="10dp" android:src="@drawable/ic_mic" app:tint="#666666" />
+                            <View android:id="@+id/voiceIndicator" android:layout_width="8dp" android:layout_height="8dp" android:layout_gravity="top|end" android:background="@drawable/miku_avatar_modern" android:visibility="gone" />
+                        </FrameLayout>
+                        <FrameLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
+                            <ImageButton android:id="@+id/btnSpeaker" android:layout_width="44dp" android:layout_height="44dp" android:background="@null" android:padding="10dp" android:src="@drawable/ic_speaker" app:tint="#666666" />
+                            <View android:id="@+id/speakingIndicator" android:layout_width="8dp" android:layout_height="8dp" android:layout_gravity="top|end" android:background="@drawable/miku_avatar_modern" android:visibility="gone" />
+                        </FrameLayout>
                     </LinearLayout>
 
                     <ImageButton
@@ -437,238 +297,245 @@
                         android:layout_width="44dp"
                         android:layout_height="44dp"
                         android:background="@null"
-                        android:contentDescription="Send"
                         android:enabled="false"
                         android:padding="10dp"
                         android:src="@drawable/ic_send"
                         android:visibility="gone"
-                        app:tint="#000000" />
+                        app:tint="@color/primary" />
                 </FrameLayout>
-
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-            <!-- Expand Menu Container (图片/拍摄/表情包/通话选项) - 简洁风格，紧贴输入框下方 -->
-            <LinearLayout
-                android:id="@+id/expandMenuContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="#FFFFFF"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="12dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <LinearLayout
-                    android:id="@+id/btnSelectImage"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="6dp">
-
-                    <ImageView
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="@null"
-                        android:padding="8dp"
-                        android:src="@drawable/ic_image"
-                        app:tint="#000000" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="图片"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/btnSelectCamera"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="6dp">
-
-                    <ImageView
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="@null"
-                        android:padding="8dp"
-                        android:src="@drawable/ic_camera"
-                        app:tint="#000000" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="拍摄"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/btnSelectEmoji"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="6dp">
-
-                    <ImageView
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="@null"
-                        android:padding="8dp"
-                        android:src="@drawable/ic_emoji"
-                        app:tint="#000000" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="表情包"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/btnSelectVoiceCall"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="6dp">
-
-                    <ImageView
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="@null"
-                        android:padding="8dp"
-                        android:src="@drawable/ic_phone"
-                        app:tint="#000000" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="通话"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/btnSelectFile"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="6dp">
-
-                    <ImageView
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="@null"
-                        android:padding="8dp"
-                        android:src="@drawable/ic_file"
-                        app:tint="#000000" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:text="文件"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
+            <LinearLayout android:id="@+id/expandMenuContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="#FFFFFF" android:gravity="center" android:orientation="horizontal" android:paddingVertical="12dp" android:visibility="gone">
+                <!-- Select Image, Camera, Emoji, VoiceCall, File icons here -->
+                <LinearLayout android:id="@+id/btnSelectImage" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="40dp" android:layout_height="40dp" android:padding="8dp" android:src="@drawable/ic_image" app:tint="#333333" /><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="照片" android:textSize="12sp" /></LinearLayout>
+                <LinearLayout android:id="@+id/btnSelectCamera" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="40dp" android:layout_height="40dp" android:padding="8dp" android:src="@drawable/ic_camera" app:tint="#333333" /><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="拍摄" android:textSize="12sp" /></LinearLayout>
+                <LinearLayout android:id="@+id/btnSelectEmoji" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="40dp" android:layout_height="40dp" android:padding="8dp" android:src="@drawable/ic_emoji" app:tint="#333333" /><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="表情" android:textSize="12sp" /></LinearLayout>
+                <LinearLayout android:id="@+id/btnSelectVoiceCall" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="40dp" android:layout_height="40dp" android:padding="8dp" android:src="@drawable/ic_phone" app:tint="#333333" /><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="视频通话" android:textSize="12sp" /></LinearLayout>
+                <LinearLayout android:id="@+id/btnSelectFile" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="40dp" android:layout_height="40dp" android:padding="8dp" android:src="@drawable/ic_file" app:tint="#333333" /><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="文件" android:textSize="12sp" /></LinearLayout>
             </LinearLayout>
 
-            <!-- Emoji Sticker Picker Container -->
-            <LinearLayout
-                android:id="@+id/emojiPickerContainer"
-                android:layout_width="match_parent"
-                android:layout_height="200dp"
-                android:background="#FFFFFF"
-                android:orientation="vertical"
-                android:padding="12dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="表情包"
-                    android:textColor="@color/primary"
-                    android:textSize="14sp" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/recyclerEmojiStickers"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1" />
-
+            <LinearLayout android:id="@+id/emojiPickerContainer" android:layout_width="match_parent" android:layout_height="240dp" android:background="#FFFFFF" android:orientation="vertical" android:padding="12dp" android:visibility="gone">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="12dp" android:text="所有表情" android:textColor="@color/primary" android:textSize="14sp" />
+                <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerEmojiStickers" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
             </LinearLayout>
-
         </LinearLayout>
-
     </LinearLayout>
 
-    <!-- Voice Recording Overlay - Compose Version -->
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/voiceRecordingComposeView"
+    <!-- Tools Panel -->
+    <LinearLayout
+        android:id="@+id/toolsContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone"
-        tools:visibility="visible" />
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#FFFFFF"
+        android:elevation="8dp"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
 
-    <!-- 加载遮罩层 - 首次加载时显示 -->
-    <FrameLayout
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="可用工具"
+                android:textColor="#333333"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <ImageButton
+                android:id="@+id/btnRefreshTools"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@null"
+                android:padding="6dp"
+                android:src="@drawable/ic_settings"
+                app:tint="#666666" />
+        </LinearLayout>
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/chipGroupTools"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" />
+    </LinearLayout>
+
+    <!-- Tool Calls Panel -->
+    <LinearLayout
+        android:id="@+id/toolCallsContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#FFFFFF"
+        android:elevation="8dp"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <ProgressBar
+            android:id="@+id/toolCallsProgress"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:indeterminateTint="@color/primary"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/toolCallsList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </LinearLayout>
+
+    <androidx.compose.ui.platform.ComposeView android:id="@+id/voiceRecordingComposeView" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone" />
+
+    <!-- 骨架框加载动画 -->
+    <LinearLayout
         android:id="@+id/loadingOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#FFFFFF"
+        android:background="@color/background"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
         android:visibility="visible">
 
+        <!-- 顶部占位：与底部 Space 等权，将骨架消息整体推到消息区域垂直居中 -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- 骨架消息项 1 -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ProgressBar
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:indeterminate="true"
-                android:indeterminateTint="@color/primary" />
-
-            <TextView
-                android:layout_width="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <!-- 头像骨架 -->
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <!-- 消息骨架 -->
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="加载消息..."
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
-
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="200dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="160dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
         </LinearLayout>
 
-    </FrameLayout>
+        <!-- 骨架消息项 2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="180dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="220dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="140dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
+        </LinearLayout>
 
+        <!-- 骨架消息项 3 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="240dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="120dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 骨架消息项 4 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:orientation="horizontal">
+            <View
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/skeleton_rounded_rect" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical">
+                <View
+                    android:layout_width="160dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="200dp"
+                    android:layout_height="16dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+                <View
+                    android:layout_width="180dp"
+                    android:layout_height="16dp"
+                    android:background="@drawable/skeleton_rounded_rect" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 底部占位：与顶部 Space 等权，将骨架消息整体推到消息区域垂直居中 -->
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+    </LinearLayout>
 </FrameLayout>

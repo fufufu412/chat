@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bot message bubble - simple rounded rectangle -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="@color/bubble_bot"/>
+    <stroke android:width="0.5dp" android:color="@color/bubble_bot_border" />
     <corners android:radius="16dp"/>
 </shape>

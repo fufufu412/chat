@@ -6,6 +6,7 @@ import com.example.chat.core.response.ResponseGenerator
 import com.example.chat.core.role.BotRole
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
+import kotlinx.coroutines.flow.SharedFlow
 
 /**
  * 聊天协调器接口
@@ -62,4 +63,10 @@ interface ChatCoordinator {
         sessionId: String,
         messageId: String
     ): Result<List<ChatUiMessage>>
+
+    /**
+     * Orchestrator 实时 token 推送：planner / executor 每步累加 token 时回调
+     * UI 层订阅此 Flow 即可在顶栏实时刷新 token 占比。
+     */
+    val tokenTicks: SharedFlow<OrchestratorTokenTick>
 }

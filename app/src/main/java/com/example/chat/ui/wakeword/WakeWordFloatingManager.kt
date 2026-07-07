@@ -21,6 +21,7 @@ import com.example.chat.core.wakeword.WakeWordConfig
 import com.example.chat.infra.service.voice.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.RoleSelectorDialog
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.wakeword.adapter.WakeWordListAdapter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -367,7 +368,7 @@ class WakeWordFloatingManager @Inject constructor(
         // 过滤掉公众号角色
         val filteredRoles = roles.filter { !it.isOfficialAccount }
         if (filteredRoles.isEmpty()) {
-            android.widget.Toast.makeText(context, "没有可用的AI角色", android.widget.Toast.LENGTH_SHORT).show()
+            ToastTop.show(context, "没有可用的AI角色")
             return
         }
 

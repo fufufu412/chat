@@ -5,18 +5,21 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
-import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ActivityPublishMomentsBinding
 import com.example.chat.infra.location.LocationManager
+import com.example.chat.infra.minio.MinioService
+import com.example.chat.infra.storage.MomentsPostDao
+import com.example.chat.infra.storage.MomentsPostEntity
 import com.example.chat.infra.storage.PreferencesStorage
+import com.example.chat.ui.common.ToastTop
+import com.example.chat.ui.common.loadWithSkeleton
+import com.google.gson.Gson
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import java.io.File
@@ -34,6 +37,15 @@ class PublishMomentsActivity : AppCompatActivity() {
     @Inject
     lateinit var locationManager: LocationManager
 
+    @Inject
+    lateinit var minioService: MinioService
+
+    @Inject
+    lateinit var momentsPostDao: MomentsPostDao
+
+    @Inject
+    lateinit var gson: Gson
+
     // 已选择的媒体文件路径列表
     private val selectedMedia = mutableListOf<PublishMedia>()
 
@@ -42,6 +54,9 @@ class PublishMomentsActivity : AppCompatActivity() {
 
     // 位置信息
     private var currentLocation: String? = null
+
+    // 是否正在发布
+    private var isPublishing = false
 
     // 图片选择器
     private val imagePickerLauncher = registerForActivityResult(
@@ -82,7 +97,7 @@ class PublishMomentsActivity : AppCompatActivity() {
         if (fineLocationGranted || coarseLocationGranted) {
             getAmapLocation()
         } else {
-            Toast.makeText(this, "需要定位权限才能使用此功能", Toast.LENGTH_SHORT).show()
+            ToastTop.show(findViewById(android.R.id.content), "需要定位权限才能使用此功能")
         }
     }
 
@@ -98,6 +113,8 @@ class PublishMomentsActivity : AppCompatActivity() {
 
         setupUI()
         loadUserInfo()
+
+        // ConfigManager 已在 SplashActivity / AppInitializer 启动期 fire-and-forget 初始化，无需在此重复触发
     }
 
     private fun setupUI() {
@@ -108,14 +125,13 @@ class PublishMomentsActivity : AppCompatActivity() {
 
         // 发送按钮
         binding.btnSend.setOnClickListener {
+            if (isPublishing) return@setOnClickListener
             val content = binding.editContent.text.toString().trim()
             if (content.isEmpty() && selectedMedia.isEmpty()) {
-                Toast.makeText(this, "请输入内容或选择图片", Toast.LENGTH_SHORT).show()
+                ToastTop.show(findViewById(android.R.id.content), "请输入内容或选择图片")
                 return@setOnClickListener
             }
-            // TODO: 调用 API 发布朋友圈，附带 currentLocation
-            Toast.makeText(this, "发布功能待实现", Toast.LENGTH_SHORT).show()
-            finish()
+            publishMoments(content)
         }
 
         // 初始化媒体列表（网格形式）
@@ -140,7 +156,7 @@ class PublishMomentsActivity : AppCompatActivity() {
         }
 
         binding.btnMention.setOnClickListener {
-            Toast.makeText(this, "提到功能待实现", Toast.LENGTH_SHORT).show()
+            ToastTop.show(findViewById(android.R.id.content), "提到功能待实现")
         }
 
         binding.btnLocation.setOnClickListener {
@@ -151,6 +167,81 @@ class PublishMomentsActivity : AppCompatActivity() {
         binding.btnRemoveLocation.setOnClickListener {
             currentLocation = null
             binding.layoutLocation.visibility = View.GONE
+        }
+    }
+
+    /**
+     * 发布朋友圈：上传文件到 MinIO + 保存帖子到 Room
+     */
+    private fun publishMoments(content: String) {
+        isPublishing = true
+        binding.btnSend.isEnabled = false
+        ToastTop.show(findViewById(android.R.id.content), "正在发布...")
+
+        lifecycleScope.launch {
+            try {
+                // 确保存储桶存在
+                minioService.ensureBucketExists()
+
+                val userId = preferencesStorage.getSessionId()
+                val userName = preferencesStorage.userNickname ?: "我"
+                val userAvatar = preferencesStorage.userAvatarPath
+                val postId = UUID.randomUUID().toString()
+
+                // 上传图片到 MinIO
+                val imageObjects = mutableListOf<String>()
+                var videoObject: String? = null
+
+                for (media in selectedMedia) {
+                    val file = File(media.path)
+                    val objectName = if (media.isVideo) {
+                        "moments/$userId/${UUID.randomUUID()}.mp4"
+                    } else {
+                        val ext = file.extension.ifEmpty { "jpg" }
+                        "moments/$userId/${UUID.randomUUID()}.$ext"
+                    }
+
+                    val result = minioService.uploadFile(media.path, objectName)
+                    if (result.isSuccess) {
+                        if (media.isVideo) {
+                            videoObject = objectName
+                        } else {
+                            imageObjects.add(objectName)
+                        }
+                    } else {
+                        ToastTop.show(
+                            findViewById(android.R.id.content),
+                            "文件上传失败: ${result.exceptionOrNull()?.message}"
+                        )
+                        isPublishing = false
+                        binding.btnSend.isEnabled = true
+                        return@launch
+                    }
+                }
+
+                // 保存帖子到 Room
+                val post = MomentsPostEntity(
+                    id = postId,
+                    userId = userId,
+                    userName = userName,
+                    userAvatar = userAvatar,
+                    content = content,
+                    imageObjects = gson.toJson(imageObjects),
+                    videoObject = videoObject,
+                    location = currentLocation,
+                    timestamp = System.currentTimeMillis(),
+                    liked = false,
+                    likes = "[]"
+                )
+                momentsPostDao.insertPost(post)
+
+                ToastTop.show(findViewById(android.R.id.content), "发布成功")
+                finish()
+            } catch (e: Exception) {
+                ToastTop.show(findViewById(android.R.id.content), "发布失败: ${e.message}")
+                isPublishing = false
+                binding.btnSend.isEnabled = true
+            }
         }
     }
 
@@ -174,7 +265,7 @@ class PublishMomentsActivity : AppCompatActivity() {
     }
 
     private fun getAmapLocation() {
-        Toast.makeText(this, "正在获取位置...", Toast.LENGTH_SHORT).show()
+        ToastTop.show(findViewById(android.R.id.content), "正在获取位置...")
 
         lifecycleScope.launch {
             val location = locationManager.getCurrentLocation(15000)
@@ -183,17 +274,8 @@ class PublishMomentsActivity : AppCompatActivity() {
                 binding.layoutLocation.visibility = View.VISIBLE
                 binding.textLocation.text = currentLocation
             } else {
-                Toast.makeText(this@PublishMomentsActivity, "获取位置失败，请检查 API Key 是否正确", Toast.LENGTH_SHORT).show()
+                ToastTop.show(this@PublishMomentsActivity.findViewById(android.R.id.content), "获取位置失败，请检查 API Key 是否正确")
             }
-        }
-    }
-
-    private fun updateLocationDisplay() {
-        if (!currentLocation.isNullOrEmpty()) {
-            binding.layoutLocation.visibility = View.VISIBLE
-            binding.textLocation.text = currentLocation
-        } else {
-            binding.layoutLocation.visibility = View.GONE
         }
     }
 
@@ -201,12 +283,7 @@ class PublishMomentsActivity : AppCompatActivity() {
         // 加载用户头像
         val userAvatar = preferencesStorage.userAvatarPath
         if (!userAvatar.isNullOrEmpty()) {
-            binding.imageAvatar.load(File(userAvatar)) {
-                crossfade(true)
-                placeholder(R.drawable.icon)
-                error(R.drawable.icon)
-                transformations(CircleCropTransformation())
-            }
+            binding.imageAvatar.loadWithSkeleton(File(userAvatar), circular = true)
         }
 
         // 加载用户昵称
@@ -221,7 +298,7 @@ class PublishMomentsActivity : AppCompatActivity() {
 
         bottomSheet.findViewById<View>(R.id.optionCamera)?.setOnClickListener {
             dialog.dismiss()
-            Toast.makeText(this, "拍照功能待实现", Toast.LENGTH_SHORT).show()
+            ToastTop.show(findViewById(android.R.id.content), "拍照功能待实现")
         }
 
         bottomSheet.findViewById<View>(R.id.optionGallery)?.setOnClickListener {

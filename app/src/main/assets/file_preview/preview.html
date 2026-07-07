@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0">
-<script src="file:///android_asset/file_preview/marked.min.js"></script>
-<script src="file:///android_asset/file_preview/highlight.min.js"></script>
-<link rel="stylesheet" href="file:///android_asset/file_preview/highlight.css">
+<script src="marked.min.js"></script>
+<script src="highlight.min.js"></script>
+<link rel="stylesheet" href="highlight.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -108,7 +108,6 @@ function renderContent(content, fileType) {
         case 'htm':
             renderHtml(el, content);
             break;
-        case 'pdf':
         case 'docx':
         case 'doc':
         case 'pptx':

@@ -125,3 +125,10 @@
 
 # Sherpa-onnx
 -keep class com.k2fsa.sherpa.** { *; }
+
+# MinIO
+-keep class io.minio.** { *; }
+-dontwarn io.minio.**
+
+# kaml (YAML 解析)
+-keep class com.charleskorn.kaml.** { *; }

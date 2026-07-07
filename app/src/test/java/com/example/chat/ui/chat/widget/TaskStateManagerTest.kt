@@ -8,11 +8,10 @@ class TaskStateManagerTest {
     @Test
     fun `onNewSession clears previous tasks`() {
         val manager = TaskStateManager()
-        val taskId = TaskStateManager.TaskId("session_1", "agent_0")
+        val taskId = TaskStateManager.TaskId("session_1", "readFile")
         manager.updateTask(TaskStateManager.TaskState.Loading(
             taskId = taskId,
-            skillId = "test_skill",
-            promptPreview = "test task"
+            title = "读取文件"
         ))
         assertEquals(1, manager.getDisplayTasks().size)
 
@@ -23,33 +22,30 @@ class TaskStateManagerTest {
     @Test
     fun `updateTask adds new task`() {
         val manager = TaskStateManager()
-        val taskId = TaskStateManager.TaskId("session_1", "agent_0")
+        val taskId = TaskStateManager.TaskId("session_1", "readFile")
         val state = TaskStateManager.TaskState.Loading(
             taskId = taskId,
-            skillId = "test_skill",
-            promptPreview = "test task"
+            title = "读取文件"
         )
         manager.onNewSession("session_1")
         manager.updateTask(state)
         val tasks = manager.getDisplayTasks()
         assertEquals(1, tasks.size)
-        assertEquals("agent_0", (tasks[0] as TaskStateManager.TaskState.Loading).taskId.agentId)
+        assertEquals("readFile", (tasks[0] as TaskStateManager.TaskState.Loading).taskId.toolName)
     }
 
     @Test
     fun `updateTask replaces existing task with same taskId`() {
         val manager = TaskStateManager()
-        val taskId = TaskStateManager.TaskId("session_1", "agent_0")
+        val taskId = TaskStateManager.TaskId("session_1", "readFile")
         manager.onNewSession("session_1")
         manager.updateTask(TaskStateManager.TaskState.Loading(
             taskId = taskId,
-            skillId = "test_skill",
-            promptPreview = "loading"
+            title = "读取文件"
         ))
         manager.updateTask(TaskStateManager.TaskState.Success(
             taskId = taskId,
-            skillId = "test_skill",
-            promptPreview = "loading",
+            title = "读取文件",
             summary = "done"
         ))
         val tasks = manager.getDisplayTasks()
@@ -63,9 +59,8 @@ class TaskStateManagerTest {
         manager.onNewSession("session_1")
         for (i in 0..5) {
             manager.updateTask(TaskStateManager.TaskState.Loading(
-                taskId = TaskStateManager.TaskId("session_1", "agent_$i"),
-                skillId = "skill_$i",
-                promptPreview = "task_$i"
+                taskId = TaskStateManager.TaskId("session_1", "tool_$i"),
+                title = "task_$i"
             ))
         }
         val tasks = manager.getDisplayTasks()

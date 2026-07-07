@@ -1,0 +1,26 @@
+nacos:
+  server-addr: 39.106.125.131:8848
+  namespace: public
+  group: DEFAULT_GROUP
+  data-id: chat-app
+
+minio:
+  endpoint: http://39.106.125.131:9000
+  access-key: minioadmin
+  secret-key: minioadmin123
+  bucket-name: chat
+
+emqx:
+  server-addr: 39.106.125.131
+  port: 1883
+  websocket-port: 8083
+  use-websocket: true
+  client-id: chat-app-android
+  username: mobile
+  password: "12345678"
+  auto-connect: true
+  default-topics:
+    - chatapp/users/testuser/notification
+    - chatapp/users/testuser/command
+    - chatapp/users/testuser/event
+    - chatapp/users/testuser/permission

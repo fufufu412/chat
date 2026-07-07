@@ -1,6 +1,8 @@
 package com.example.chat.core.chat
 
 import android.util.Log
+import com.example.chat.core.agent.tool.artifact.McpAppInterceptor
+import com.example.chat.core.agent.tool.artifact.ToolArtifactBus
 import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.MessageType
 import com.example.chat.core.memory.Sender
@@ -17,11 +19,11 @@ import javax.inject.Singleton
 
 /**
  * Bot 响应处理器
- * 从 ReActChatCoordinator 提取的响应转换和 MCP App 工具处理逻辑
+ * 从 AgentChatCoordinator 提取的响应转换和 MCP App 工具处理逻辑
  *
  * 职责：
  * - 将 Response 转换为 ChatUiMessage 列表
- * - 处理 MCP App 工具调用
+ * - 处理 MCP App 工具调用（去重：跳过已由拦截器链实时推送的 MCP App）
  * - 记录工具执行到 ToolContextManager
  * - 存储消息到短期记忆
  */
@@ -30,16 +32,14 @@ class BotResponseProcessor @Inject constructor(
     private val mcpManager: MCPManager,
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preprocessor: MessagePreprocessor,
-    private val botMessageBuilder: BotMessageBuilder,
     private val toolResultSummarizer: ToolResultSummarizer,
     private val toolContextManager: ToolContextManager,
+    private val toolArtifactBus: ToolArtifactBus,
+    private val mcpAppInterceptor: McpAppInterceptor,
 ) {
     companion object {
         private const val TAG = "BotResponseProcessor"
     }
-
-    /** 跟踪已通过 onMcpAppReady 即时渲染的 MCP App 工具名，避免 handleMCPAppToolCalls 重复创建 */
-    val emittedMcpAppTools = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
      * 处理 Bot 响应，转换为 ChatUiMessage 列表
@@ -77,22 +77,21 @@ class BotResponseProcessor @Inject constructor(
                     }
 
                     if (response.text.isNotBlank()) {
-                        val textStartIndex = mcpAppMessages.size
-                        val newSentences = botMessageBuilder.buildSentences(
-                            text = response.text,
-                            ctx = BotMessageBuilder.Context(
-                                messageId = messageId,
-                                sessionId = sessionId,
-                                baseTimestamp = baseTimestamp,
-                                startIndex = textStartIndex,
-                                intent = response.metadata.intent,
-                            ),
+                        val textMsgId = if (mcpAppMessages.isEmpty()) messageId else UUID.randomUUID().toString()
+                        val textMessage = ChatUiMessage(
+                            id = textMsgId,
+                            sender = Sender.BOT,
+                            type = "TEXT",
+                            content = response.text,
+                            timestamp = baseTimestamp + mcpAppMessages.size,
+                            intent = response.metadata.intent,
+                            logMessageId = messageId,
                         )
-                        Log.d(TAG, "Split response into ${newSentences.size} sentence units")
-                        messages.addAll(newSentences)
+                        messages.add(textMessage)
+                        Log.d(TAG, "Created single text message for response")
 
-                        if (sessionId.isNotEmpty() && newSentences.isNotEmpty()) {
-                            val fullContent = newSentences.first().content
+                        if (sessionId.isNotEmpty()) {
+                            val fullContent = response.text
 
                             val botMetadata = mutableMapOf<String, Any>()
                             val visionResults = response.toolCalls
@@ -235,6 +234,14 @@ class BotResponseProcessor @Inject constructor(
 
     /**
      * 处理 MCP App 工具调用，生成 MCP_APP 类型的 ChatUiMessage
+     *
+     * 此方法作为拦截器链的**兜底路径**：仅当拦截器链因时序原因未实时发布
+     * MCP App artifact 时，由后处理扫描 toolCalls 列表补充创建卡片。
+     *
+     * 关键：如果 [ToolArtifactBus.emittedMcpAppTools] 为空，说明当前轮次
+     * 没有任何 MCP App 工具被拦截器链处理过，后处理不应创建任何卡片。
+     * 这避免了跨轮次累积的 toolCallHistory 中历史 MCP App 工具调用
+     * 被重复创建卡片的问题。
      */
     fun handleMCPAppToolCalls(
         toolCalls: List<ResponseToolCall>?,
@@ -243,18 +250,40 @@ class BotResponseProcessor @Inject constructor(
     ): List<ChatUiMessage> {
         if (toolCalls.isNullOrEmpty()) return emptyList()
 
-        val successfulCalls = toolCalls.filter { tc ->
-            tc.result != null && !tc.result.contains("错误") &&
-            tc.name !in emittedMcpAppTools
-        }
-
-        if (successfulCalls.isEmpty()) {
-            Log.d(TAG, "No successful MCP App tool calls, skip rendering")
+        // 当前轮次没有 MCP App 工具被拦截器链处理过 → 后处理不应创建任何卡片
+        // 避免跨轮次累积的 toolCallHistory 中历史 MCP App 工具调用被重复创建卡片
+        val alreadyEmitted = toolArtifactBus.emittedMcpAppTools
+        if (alreadyEmitted.isEmpty()) {
+            Log.d(TAG, "No MCP App tools emitted by interceptor chain this turn, skip post-processing")
             return emptyList()
         }
 
-        val lastSuccessfulCalls = successfulCalls.reversed().distinctBy { it.name }.reversed()
-        Log.d(TAG, "Filtered MCP App tool calls: ${toolCalls.size} -> ${lastSuccessfulCalls.size}")
+        val successfulCalls = toolCalls.filter { tc ->
+            tc.result != null && !tc.result.contains("错误") &&
+            tc.name !in alreadyEmitted
+        }
+
+        // 进一步过滤：已被 McpAppInterceptor key 级去重的工具也不创建新卡片
+        // （同 serverId+uiUri 已有面板，后处理也不应重复创建）
+        val dedupedCalls = successfulCalls.filter { tc ->
+            val tool = mcpManager.getToolByName(tc.name)
+            val uiUri = tool?.meta?.ui?.resourceUri
+            val serverId = mcpManager.getServerIdByToolName(tc.name)
+            if (uiUri != null && serverId != null && mcpAppInterceptor.hasEmittedKey(serverId, uiUri)) {
+                Log.d(TAG, "MCP App post-processing: key=$serverId:$uiUri already emitted, skip ${tc.name}")
+                false
+            } else {
+                true
+            }
+        }
+
+        if (dedupedCalls.isEmpty()) {
+            Log.d(TAG, "All MCP App tool calls already emitted by interceptor chain, skip rendering")
+            return emptyList()
+        }
+
+        val lastSuccessfulCalls = dedupedCalls.reversed().distinctBy { it.name }.reversed()
+        Log.d(TAG, "MCP App post-processing fallback: ${toolCalls.size} total -> ${lastSuccessfulCalls.size} unemitted")
 
         val mcpAppMessages = mutableListOf<ChatUiMessage>()
         lastSuccessfulCalls.forEachIndexed { index, toolCall ->
@@ -262,19 +291,29 @@ class BotResponseProcessor @Inject constructor(
             val uiUri = tool?.meta?.ui?.resourceUri
             if (uiUri != null) {
                 val serverId = mcpManager.getServerIdByToolName(toolCall.name)
-                val serverName = serverId?.let { mcpManager.getServerNameById(it) } ?: toolCall.name
+                val serverName = if (serverId == com.example.chat.core.protocol.local.LocalMCPServer.SERVER_ID) {
+                    // 本地工具：使用工具类所属分类名称（如"定时提醒"），而非固定"本地工具"
+                    com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge.displayInfo[toolCall.name]?.category
+                        ?: mcpManager.getServerNameById(serverId)
+                } else {
+                    serverId?.let { mcpManager.getServerNameById(it) } ?: toolCall.name
+                }
+                // sessionId 仅由实时拦截器链路（ChatViewModel.handleMcpAppArtifact）填充；
+                // 后处理兜底场景无法拿到 sessionId，留 null。
                 mcpAppMessages.add(
                     ChatUiMessage(
                         id = UUID.randomUUID().toString(), sender = Sender.BOT, type = "MCP_APP",
                         content = tool.description, timestamp = baseTimestamp + index, intent = null,
                         logMessageId = messageId, mcpAppUri = uiUri, mcpAppServerId = serverId,
-                        mcpAppToolName = serverName, mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L
+                        mcpAppToolName = serverName, mcpAppTtlExpiresAt = System.currentTimeMillis() + 30 * 60 * 1000L,
+                        mcpAppSessionId = null,
                     )
                 )
             }
         }
 
-        emittedMcpAppTools.clear()
+        // 清除已消费的去重标记，避免影响下次对话
+        toolArtifactBus.emittedMcpAppTools.clear()
         return mcpAppMessages
     }
 
@@ -289,6 +328,109 @@ class BotResponseProcessor @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Failed to read local image: ${e.message}")
             null
+        }
+    }
+
+    /**
+     * Markdown 格式净化器（确定性保障层）
+     *
+     * 从原 [com.example.chat.core.response.MarkdownSanitizer] 移植并精简：
+     * - 新架构下 LLM 一次生成回复，不再有 StructuredContentExtractor 占位符抽取/回填，
+     *   因此 `restore/哨兵占位符/PUA` 三段逻辑全部删除
+     * - 保留：删除结构化块前后的 `---` 分隔线、确保结构化块前后各 1 空行、折叠多余空行
+     *   作为 Markdown 渲染前的最后一道兜底
+     */
+    object MarkdownSanitizer {
+        /** 水平分隔线：3 个及以上短横线（也兼容 *** 和 ___） */
+        private val THEMATIC_BREAK = Regex("""(?m)^[ ]{0,3}[-*_][ ]{0,2}[-*_][ ]{0,2}[-*_][ \t]*$""")
+        /** 3 个及以上连续换行 → 折叠为 2 个（1 个空行） */
+        private val EXCESS_NEWLINES = Regex("""\n{3,}""")
+
+        fun sanitize(text: String): String {
+            if (text.isBlank()) return text
+            var working = text
+            working = removeThematicBreaksNearBlocks(working)
+            working = ensureBlankLinesAroundBlocks(working)
+            working = working.replace(EXCESS_NEWLINES, "\n\n").trim()
+            return working
+        }
+
+        private fun removeThematicBreaksNearBlocks(text: String): String {
+            val lines = text.lines()
+            val result = mutableListOf<String>()
+            for (i in lines.indices) {
+                val line = lines[i]
+                if (THEMATIC_BREAK.matches(line)) {
+                    val prevLine = result.lastOrNull()?.trim() ?: ""
+                    val nextLine = lines.getOrNull(i + 1)?.trim() ?: ""
+                    val nearBlock = isBlockStart(nextLine) || isBlockEnd(prevLine)
+                    if (nearBlock) continue
+                }
+                result.add(line)
+            }
+            return result.joinToString("\n")
+        }
+
+        private fun ensureBlankLinesAroundBlocks(text: String): String {
+            val lines = text.lines()
+            val result = mutableListOf<String>()
+            var i = 0
+            while (i < lines.size) {
+                val line = lines[i]
+                if (isBlockStartLine(lines, i)) {
+                    if (result.isNotEmpty() && result.last().isNotBlank()) result.add("")
+                    result.add(line)
+                    val blockEnd = findBlockEnd(lines, i)
+                    for (j in (i + 1)..blockEnd) result.add(lines[j])
+                    if (blockEnd < lines.size - 1 && lines[blockEnd + 1].isNotBlank()) result.add("")
+                    i = blockEnd + 1
+                } else {
+                    result.add(line)
+                    i++
+                }
+            }
+            return result.joinToString("\n")
+        }
+
+        private fun isBlockStartLine(lines: List<String>, i: Int): Boolean {
+            val trimmed = lines[i].trim()
+            if (trimmed.startsWith("```")) return true
+            if (trimmed.startsWith("$$")) return true
+            if (trimmed.startsWith("|")) {
+                val prevTrimmed = if (i > 0) lines[i - 1].trim() else ""
+                return !prevTrimmed.startsWith("|")
+            }
+            return false
+        }
+
+        private fun isBlockStart(trimmedLine: String): Boolean =
+            trimmedLine.startsWith("|") || trimmedLine.startsWith("```") || trimmedLine.startsWith("$$")
+
+        private fun isBlockEnd(trimmedLine: String): Boolean =
+            trimmedLine == "```" || trimmedLine == "$$" ||
+                (trimmedLine.endsWith("|") && trimmedLine.startsWith("|"))
+
+        private fun findBlockEnd(lines: List<String>, startIndex: Int): Int {
+            val firstLine = lines[startIndex].trim()
+            if (firstLine.startsWith("```")) {
+                for (i in (startIndex + 1) until lines.size) {
+                    if (lines[i].trim() == "```") return i
+                }
+                return lines.size - 1
+            }
+            if (firstLine.startsWith("$$")) {
+                if (firstLine.endsWith("$$") && firstLine.length > 4) return startIndex
+                for (i in (startIndex + 1) until lines.size) {
+                    if (lines[i].trim().endsWith("$$")) return i
+                }
+                return lines.size - 1
+            }
+            var end = startIndex
+            for (i in (startIndex + 1) until lines.size) {
+                val trimmed = lines[i].trim()
+                if (trimmed.startsWith("|")) end = i else if (trimmed.isEmpty()) continue else break
+            }
+            return end
         }
     }
 }

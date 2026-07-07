@@ -1,4 +1,5 @@
 *.iml
+.claude
 .gradle
 /local.properties
 /.idea/caches
@@ -9,6 +10,7 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 /build
+**/build/
 /captures
 .externalNativeBuild
 .cxx
@@ -25,3 +27,9 @@ memory-service/models/*.pkl
 
 # Node modules cache
 memory-service/frontend/knowledge-graph/node_modules/.cache
+
+# Nacos sync 脚本输出目录（dist/nacos-config/）
+/dist/
+
+# Kotlin 编译器缓存
+/.kotlin/

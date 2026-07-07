@@ -1,11 +1,11 @@
 package com.example.chat.ui.chat.adapter
 
+import android.annotation.SuppressLint
 import android.util.Log
 import android.view.View
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.ui.chat.ChatUiMessage
@@ -25,11 +25,17 @@ import java.io.File
 class VoiceMessageViewHolder(
     private val binding: ItemMessageVoiceBinding,
     private val audioPlayerController: AudioPlayerController?,
-    private val onBotMessageDoubleClick: ((String) -> Unit)? = null
+    private val onBotMessageDoubleClick: ((String) -> Unit)? = null,
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)? = null
 ) : RecyclerView.ViewHolder(binding.root) {
+
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.imageBotAvatar)
+    }
 
     companion object {
         // 当前显示文本覆盖层的 ViewHolder 引用
+        @SuppressLint("StaticFieldLeak")
         private var currentTextOverlayHolder: VoiceMessageViewHolder? = null
 
         // LOADING 状态最大等待时长（10 分钟）—— 超过则自动停止计时器
@@ -59,6 +65,34 @@ class VoiceMessageViewHolder(
     private val doubleClickDetector = DoubleClickDetector()
     private var currentMessage: ChatUiMessage? = null
 
+    /**
+     * 音频状态增量更新：仅更新加载/播放状态，不重载头像/布局。
+     * 用于 PAYLOAD_AUDIO_CHANGED 场景。
+     */
+    fun updateAudioState(message: ChatUiMessage) {
+        currentMessage = message
+        val audioPath = message.audioFilePath
+
+        if (message.type == "TTS_AUDIO_LOADING" || message.isAudioLoading) {
+            binding.voiceContainer.isEnabled = false
+            startTimerWithAnimation(message.timestamp)
+        } else if (audioPath != null) {
+            binding.voiceContainer.isEnabled = true
+            binding.textDuration.text = formatDuration(message.audioDuration)
+            stopTimerAndAnimation()
+            binding.voiceContainer.setOnClickListener {
+                audioPlayerController?.togglePlay(audioPath, message.id)
+            }
+            binding.voiceContainer.setOnLongClickListener {
+                currentMessage?.let { msg -> onMessageLongClick?.invoke(msg, binding.voiceContainer) }
+                true
+            }
+        } else {
+            binding.textDuration.text = formatDuration(message.audioDuration)
+            stopTimerAndAnimation()
+        }
+    }
+
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
         val audioPath = message.audioFilePath
         currentMessage = message
@@ -85,7 +119,6 @@ class VoiceMessageViewHolder(
             if (avatarFile.exists()) {
                 binding.imageBotAvatar.load(avatarFile) {
                     crossfade(true)
-                    transformations(CircleCropTransformation())
                     placeholder(R.drawable.icon)
                     error(R.drawable.icon)
                 }
@@ -98,7 +131,7 @@ class VoiceMessageViewHolder(
         }
 
         // 双击头像显示日志
-        binding.avatarContainer.setOnClickListener {
+        binding.imageBotAvatar.setOnClickListener {
             if (doubleClickDetector.isDoubleClick(message.id)) {
                 // 使用 logMessageId（如果存在）来查询日志，否则使用 message.id
                 val logId = message.logMessageId ?: message.id
@@ -125,14 +158,20 @@ class VoiceMessageViewHolder(
                 audioPlayerController?.togglePlay(audioPath, message.id)
             }
 
-            // 长按显示文本
+            // 长按显示上下文菜单
             binding.voiceContainer.setOnLongClickListener {
-                showTextOverlay(message.content)
+                currentMessage?.let { msg -> onMessageLongClick?.invoke(msg, binding.voiceContainer) }
                 true
             }
         } else {
             binding.textDuration.text = formatDuration(duration)
             stopTimerAndAnimation()  // 停止计时器和动画
+        }
+
+        // 长按整条消息显示上下文菜单（与 voiceContainer 长按一致）
+        binding.root.setOnLongClickListener {
+            onMessageLongClick?.invoke(message, binding.voiceContainer)
+            true
         }
 
         // 观察播放状态
@@ -151,6 +190,7 @@ class VoiceMessageViewHolder(
         }
     }
 
+    @SuppressLint("DefaultLocale")
     private fun formatDuration(seconds: Int): String {
         val minutes = seconds / 60
         val secs = seconds % 60
@@ -259,7 +299,7 @@ class VoiceMessageViewHolder(
         binding.root.setOnClickListener(null)
         binding.voiceContainer.setOnClickListener(null)
         binding.voiceContainer.setOnLongClickListener(null)
-        binding.avatarContainer.setOnClickListener(null)
+        binding.imageBotAvatar.setOnClickListener(null)
         // 清除静态引用，防止已回收的 ViewHolder 被持有
         if (currentTextOverlayHolder === this) {
             currentTextOverlayHolder = null

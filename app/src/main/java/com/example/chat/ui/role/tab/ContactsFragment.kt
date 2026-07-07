@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -23,6 +22,7 @@ import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.official.fitness.FitnessAccountChatActivity
 import com.example.chat.ui.official.news.OfficialAccountChatActivity
 import com.example.chat.ui.role.common.SidebarView
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.role.common.ContactListItem
 import com.example.chat.ui.role.common.ContactsAdapter
 import com.example.chat.ui.role.config.RolePersonalityConfigActivity
@@ -154,7 +154,7 @@ class ContactsFragment : Fragment() {
                     val filteredContacts = it.filter { contact ->
                         !contact.role.isOfficialAccount
                     }.map { contact ->
-                        ContactListItem.Contact(ContactItem(contact.role, null, null), showMessageInfo = false)
+                        ContactListItem.Contact(ContactItem(contact.role, null, null, null, null, null, false, null), showMessageInfo = false)
                     }
                     val sortedList = buildSortedContactList(filteredContacts, officialAccounts)
                     recyclerView.adapter = createAdapter(sortedList)
@@ -166,7 +166,7 @@ class ContactsFragment : Fragment() {
             val normalRoles = roleManager.listRoles().filter { it.id !in officialIds }
 
             val contactItems = normalRoles.map { role ->
-                ContactListItem.Contact(ContactItem(role, null, null), showMessageInfo = false)
+                ContactListItem.Contact(ContactItem(role, null, null, null, null, null, false, null), showMessageInfo = false)
             }
             val sortedList = buildSortedContactList(contactItems, officialAccounts)
             recyclerView.adapter = createAdapter(sortedList)
@@ -237,6 +237,30 @@ class ContactsFragment : Fragment() {
         }
         officialAccounts.add(ContactListItem.OfficialAccount("运动健康", fitnessRole.avatar, fitnessRole.id, showPreview = false, accountType = ContactListItem.AccountType.FITNESS))
 
+        // Agent 智能体公众号
+        var agentRole = roleManager.listRoles().find { it.name == "Agent" && it.isOfficialAccount }
+        val existingNonOfficialAgent = roleManager.listRoles().find { it.name == "Agent" && !it.isOfficialAccount }
+        if (existingNonOfficialAgent != null) {
+            roleManager.deleteRole(existingNonOfficialAgent.id)
+        }
+
+        if (agentRole == null) {
+            agentRole = roleManager.createRole(
+                RoleConfig(
+                    name = "Agent",
+                    description = "AI Agent 智能体（Claude/Gemini/Codex）",
+                    personality = Personality(
+                        traits = listOf(PersonalityTrait.ANALYTICAL),
+                        speakingStyle = SpeakingStyle.FORMAL,
+                        responseLength = ResponseLength.MEDIUM
+                    ),
+                    promptTemplate = "你是一个统一的 AI Agent 入口，支持多 agent 类型（Claude/Gemini/Codex）。",
+                    isOfficialAccount = true
+                )
+            )
+        }
+        officialAccounts.add(ContactListItem.OfficialAccount("Agent", agentRole.avatar, agentRole.id, showPreview = false, accountType = ContactListItem.AccountType.AGENT))
+
         cachedOfficialAccounts = officialAccounts
         return officialAccounts
     }
@@ -287,7 +311,7 @@ class ContactsFragment : Fragment() {
                 if (roleManager.deleteRole(role.id)) {
                     contactCache.invalidate()
                     loadContactsForContacts()
-                    Toast.makeText(requireContext(), "角色已删除", Toast.LENGTH_SHORT).show()
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "角色已删除")
                 }
             }
             .setNegativeButton("取消", null)
@@ -308,6 +332,9 @@ class ContactsFragment : Fragment() {
             }
             ContactListItem.AccountType.FITNESS -> {
                 Intent(requireContext(), FitnessAccountChatActivity::class.java)
+            }
+            ContactListItem.AccountType.AGENT -> {
+                Intent(requireContext(), com.example.chat.ui.official.agent.AgentAccountChatActivity::class.java)
             }
         }
         intent.putExtra("role_id", item.roleId)

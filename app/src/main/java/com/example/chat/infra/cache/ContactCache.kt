@@ -19,7 +19,9 @@ data class ContactItem(
     val latestMessageTime: Long? = null,
     val latestMessageType: String? = null, // 消息类型，用于区分表情包等特殊消息
     val latestMessageDuration: Int? = null, // 音频消息时长（秒）
-    val draftText: String? = null // 草稿内容
+    val draftText: String? = null, // 草稿内容
+    val isLatestMessageRevoked: Boolean = false, // 最新消息是否已撤回
+    val latestMessageSender: String? = null // 最新消息发送者（用于撤回提示）
 )
 
 /**
@@ -60,12 +62,42 @@ class ContactCache @Inject constructor(
                 } catch (e: Exception) {
                     null
                 }
+                // 解析撤回状态和发送者
+                val isRevoked = isMessageRevoked(latestMsg?.metadataJson)
+                val sender = latestMsg?.sender
+                // 调试日志
+                if (isRevoked) {
+                    android.util.Log.d("ContactCache", "Revoked message found: sender=$sender, content=${latestMsg?.content?.take(20)}, metadataJson=${latestMsg?.metadataJson}")
+                }
                 // 解析音频时长
                 val audioDuration = extractAudioDuration(latestMsg?.metadataJson)
-                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, audioDuration, draftText)
+                ContactItem(
+                    role = role,
+                    latestMessage = latestMsg?.content,
+                    latestMessageTime = latestMsg?.timestamp,
+                    latestMessageType = latestMsg?.type,
+                    latestMessageDuration = audioDuration,
+                    draftText = draftText,
+                    isLatestMessageRevoked = isRevoked,
+                    latestMessageSender = sender
+                )
             }
             cachedContacts = contactItems
             cacheTime = System.currentTimeMillis()
+        }
+    }
+
+    /**
+     * 检查消息是否已撤回
+     */
+    private fun isMessageRevoked(metadataJson: String?): Boolean {
+        if (metadataJson.isNullOrBlank()) return false
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = gson.fromJson(metadataJson, Map::class.java) as Map<String, Any>
+            map["isRevoked"] == "true" || map["isRevoked"] == true
+        } catch (e: Exception) {
+            false
         }
     }
 

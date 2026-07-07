@@ -9,6 +9,7 @@ import com.example.chat.core.message.MessageManager
 import com.example.chat.core.message.DefaultMessageManager
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.message.DefaultMessageContextBuilder
+import com.example.chat.core.agent.tool.ToolCircuitBreaker
 import com.example.chat.core.session.SessionManager
 import com.example.chat.core.session.DefaultSessionManager
 import com.example.chat.core.chat.MessagePreprocessor
@@ -19,7 +20,6 @@ import com.example.chat.core.emotion.behavior.BehaviorStateMachine
 import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.personality.PersonalityExamples
 import com.example.chat.core.personality.PersonalityParser
-import com.example.chat.core.personality.PersonalityPromptBuilder
 import com.example.chat.core.personality.PersonalityProfileBuilder
 import com.example.chat.core.prompt.PromptRuntime
 import com.example.chat.core.memory.ContextManager
@@ -35,6 +35,7 @@ import com.example.chat.infra.cache.FileDiskCache
 import com.example.chat.infra.cache.LocationCache
 import com.example.chat.infra.cache.MemoryCache
 import com.example.chat.infra.cache.ShortTermMemoryStorage
+import com.example.chat.infra.cli.tools.TermuxTool
 import com.example.chat.infra.image.DoubaoImageService
 import com.example.chat.infra.image.ImageGenerationService
 import com.example.chat.infra.logging.ChatLogger
@@ -46,9 +47,14 @@ import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.RetryExecutor
 import com.example.chat.core.error.RetryPolicy
 import com.example.chat.core.llm.interceptor.LLMCallInterceptorChain
+import com.example.chat.core.llm.interceptor.impl.AgentTraceInterceptor
+import com.example.chat.core.llm.interceptor.impl.ContextUsageInterceptor
 import com.example.chat.core.llm.interceptor.impl.ErrorCapturingInterceptor
-import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
+import com.example.chat.core.llm.interceptor.impl.LLMErrorCodeInterceptor
 import com.example.chat.core.llm.interceptor.impl.LLMCallLoggingInterceptor
+import com.example.chat.core.llm.interceptor.impl.TokenTrackingInterceptor
+import com.example.chat.core.agent.infra.trace.AgentTracer
+import com.example.chat.infra.logging.TraceLogConsumer
 import com.example.chat.infra.storage.CalendarEventDao
 import com.example.chat.infra.storage.ChatDatabase
 import com.example.chat.infra.storage.ConversationExampleDao
@@ -116,6 +122,13 @@ object AppModule {
     @Singleton
     fun providePreferencesStorage(@ApplicationContext context: Context): PreferencesStorage =
         PreferencesStorage(context)
+
+    @Provides
+    @Singleton
+    fun provideTermuxTool(
+        @ApplicationContext context: Context,
+        preferencesStorage: PreferencesStorage,
+    ): TermuxTool = TermuxTool(context, preferencesStorage)
 
     @Provides
     @Singleton
@@ -215,6 +228,12 @@ object AppModule {
     fun provideTokenUsageDao(database: ChatDatabase): TokenUsageDao =
         database.tokenUsageDao()
 
+    // 朋友圈帖子 DAO
+    @Provides
+    @Singleton
+    fun provideMomentsPostDao(database: ChatDatabase): com.example.chat.infra.storage.MomentsPostDao =
+        database.momentsPostDao()
+
     @Provides
     @Singleton
     fun provideTokenTrackingInterceptor(dao: TokenUsageDao): TokenTrackingInterceptor =
@@ -227,20 +246,37 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideAgentTraceInterceptor(tracer: AgentTracer): AgentTraceInterceptor =
+        AgentTraceInterceptor(tracer)
+
+    @Provides
+    @Singleton
     fun provideErrorCapturingInterceptor(classifier: ErrorClassifier): ErrorCapturingInterceptor =
         ErrorCapturingInterceptor(classifier)
 
     @Provides
     @Singleton
+    fun provideLLMErrorCodeInterceptor(classifier: ErrorClassifier): LLMErrorCodeInterceptor =
+        LLMErrorCodeInterceptor(classifier)
+
+    @Provides
+    @Singleton
     fun provideLLMCallInterceptorChain(
+        traceInterceptor: AgentTraceInterceptor,
+        contextUsageInterceptor: ContextUsageInterceptor,
         tokenTrackingInterceptor: TokenTrackingInterceptor,
         loggingInterceptor: LLMCallLoggingInterceptor,
-        errorCapturingInterceptor: ErrorCapturingInterceptor
+        llmErrorCodeInterceptor: LLMErrorCodeInterceptor,
+        errorCapturingInterceptor: ErrorCapturingInterceptor,
+        traceLogConsumer: TraceLogConsumer  // eager 初始化：确保 TraceLogConsumer 在应用启动时开始监听 TraceEventBus
     ): LLMCallInterceptorChain {
         val chain = LLMCallInterceptorChain()
+        chain.addInterceptor(traceInterceptor)                    // order=10
         chain.addInterceptor(loggingInterceptor)                  // order=50
-        chain.addInterceptor(tokenTrackingInterceptor)           // order=100
-        chain.addInterceptor(errorCapturingInterceptor)          // order=200
+        chain.addInterceptor(contextUsageInterceptor)             // order=90
+        chain.addInterceptor(tokenTrackingInterceptor)            // order=100
+        chain.addInterceptor(llmErrorCodeInterceptor)             // order=190  解析 LLMHttpException → AgentError
+        chain.addInterceptor(errorCapturingInterceptor)           // order=200
         return chain
     }
 
@@ -282,21 +318,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun providePersonalityPromptBuilder(
-        personalityExamples: PersonalityExamples,
-        profileBuilder: PersonalityProfileBuilder,
-        gson: Gson,
-        promptRuntime: PromptRuntime,
-        toolContextManager: com.example.chat.core.memory.ToolContextManager,
-        slidingWindowMemory: com.example.chat.core.memory.SlidingWindowMemory,
-        mcpManager: com.example.chat.core.protocol.MCPManager
-    ): PersonalityPromptBuilder = PersonalityPromptBuilder(
-        personalityExamples, profileBuilder, gson, promptRuntime,
-        toolContextManager, slidingWindowMemory, mcpManager
-    )
-
-    @Provides
-    @Singleton
     fun provideSlidingWindowMemory(storage: ShortTermMemoryStorage): SlidingWindowMemory =
         SlidingWindowMemory(storage)
 
@@ -333,10 +354,11 @@ object AppModule {
     @Provides
     @Singleton
     fun provideRoleManager(
+        @ApplicationContext context: Context,
         database: ChatDatabase,
         gson: Gson,
         secureStorage: SecureStorage
-    ): RoleManager = PersistentRoleManager(database, gson, secureStorage)
+    ): RoleManager = PersistentRoleManager(context, database, gson, secureStorage)
 
     @Provides
     @Singleton
@@ -504,6 +526,31 @@ object AppModule {
         @ApplicationContext context: Context
     ): LocationManager = LocationManager(context)
 
+    // 配置管理器（Nacos + 本地 yaml）
+    @Provides
+    @Singleton
+    fun provideConfigManager(
+        @ApplicationContext context: Context,
+        nacosClient: com.example.chat.infra.config.NacosClient,
+        remoteTextLoader: com.example.chat.infra.config.RemoteTextLoader,
+    ): com.example.chat.infra.config.ConfigManager =
+        com.example.chat.infra.config.ConfigManager(context, nacosClient, remoteTextLoader)
+
+    // MinIO 对象存储服务
+    @Provides
+    @Singleton
+    fun provideMinioService(
+        configManager: com.example.chat.infra.config.ConfigManager
+    ): com.example.chat.infra.minio.MinioService = com.example.chat.infra.minio.MinioService(configManager)
+
+    // MQTT 消息服务
+    @Provides
+    @Singleton
+    fun provideMqttManager(
+        @ApplicationContext context: Context,
+        configManager: com.example.chat.infra.config.ConfigManager
+    ): com.example.chat.infra.mqtt.MqttManager = com.example.chat.infra.mqtt.MqttManager(configManager, context)
+
     // ==================== 新增 Manager Providers ====================
 
     // SessionManager - 会话管理
@@ -515,10 +562,11 @@ object AppModule {
         roleManager: RoleManager,
         slidingWindowMemory: SlidingWindowMemory,
         contextManager: ContextManager,
+        toolCircuitBreaker: ToolCircuitBreaker,
         gson: Gson
     ): SessionManager = DefaultSessionManager(
         sessionDao, messageDao, roleManager,
-        slidingWindowMemory, contextManager, gson
+        slidingWindowMemory, contextManager, toolCircuitBreaker, gson
     )
 
     // MessageManager - 消息管理
@@ -561,24 +609,22 @@ object AppModule {
         locationCache: LocationCache,
         toolContextManager: com.example.chat.core.memory.ToolContextManager,
         promptRuntime: PromptRuntime,
-        orchestratorAgent: com.example.chat.core.agent.orchestrator.OrchestratorAgent,
-        rolePersonalizerResponse: com.example.chat.core.response.RolePersonalizerResponse,
-        botMessageBuilder: com.example.chat.core.chat.BotMessageBuilder,
+        reactRunner: com.example.chat.core.agent.react.ReactRunner,
+        personalityProfileBuilder: com.example.chat.core.personality.PersonalityProfileBuilder,
+        agentMemoryRepository: com.example.chat.core.memory.file.AgentMemoryRepository,
         toolResultSummarizer: com.example.chat.core.chat.ToolResultSummarizer,
-        botResponseProcessor: com.example.chat.core.chat.BotResponseProcessor
-    ): ChatCoordinator = com.example.chat.core.chat.ReActChatCoordinator(
+        botResponseProcessor: com.example.chat.core.chat.BotResponseProcessor,
+        tracer: AgentTracer,
+        agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader
+    ): ChatCoordinator = com.example.chat.core.chat.AgentChatCoordinator(
         preprocessor, roleManager, mcpManager,
         preferencesStorage, slidingWindowMemory, chatLogger,
         messageContextBuilder, locationCache, toolContextManager, promptRuntime,
-        orchestratorAgent, rolePersonalizerResponse, botMessageBuilder,
-        toolResultSummarizer, botResponseProcessor
+        reactRunner, personalityProfileBuilder,
+        agentMemoryRepository,
+        toolResultSummarizer, botResponseProcessor, tracer,
+        agentConfigLoader
     )
-
-    // BotMessageBuilder - Bot 消息构造器（不再分句，由 Markdown 渲染层处理）
-    @Provides
-    @Singleton
-    fun provideBotMessageBuilder(): com.example.chat.core.chat.BotMessageBuilder =
-        com.example.chat.core.chat.BotMessageBuilder()
 
     // ==================== 新架构组件 ====================
 
@@ -591,14 +637,22 @@ object AppModule {
         messageContextBuilder: MessageContextBuilder,
         sessionManager: SessionManager,
         botEmotionManager: com.example.chat.core.emotion.manager.BotEmotionManager,
-        stickerSelector: com.example.chat.core.emotion.sticker.StickerSelector
+        stickerSelector: com.example.chat.core.emotion.sticker.StickerSelector,
+        slidingWindowMemory: com.example.chat.core.memory.SlidingWindowMemory,
+        contactCache: com.example.chat.infra.cache.ContactCache,
+        memoryAgent: com.example.chat.core.memory.file.MemoryAgent,
+        roleManager: com.example.chat.core.role.RoleManager
     ): com.example.chat.core.chat.ChatOrchestrator = com.example.chat.core.chat.ChatOrchestrator(
         chatCoordinator = chatCoordinator,
         messageManager = messageManager,
         messageContextBuilder = messageContextBuilder,
         sessionManager = sessionManager,
         botEmotionManager = botEmotionManager,
-        stickerSelector = stickerSelector
+        stickerSelector = stickerSelector,
+        slidingWindowMemory = slidingWindowMemory,
+        contactCache = contactCache,
+        memoryAgent = memoryAgent,
+        roleManager = roleManager
     )
 
     // McpController - MCP 状态管理

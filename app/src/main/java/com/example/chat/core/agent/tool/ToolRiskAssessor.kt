@@ -1,6 +1,5 @@
 package com.example.chat.core.agent.tool
 
-import android.util.Log
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
 
 /**
@@ -133,8 +132,13 @@ object ToolRiskAssessor {
         // 非设备写操作 → 无需评估
         if (toolName !in DEVICE_WRITE_TOOLS) return RiskAssessment(RiskLevel.LOW)
 
-        // 无障碍未启用 → 无法获取上下文，放行
-        if (pageContext == null) return RiskAssessment(RiskLevel.LOW)
+        // 无障碍未启用 → 无法判断当前页面是否为敏感场景（如支付/银行 app），
+        // 升为 HIGH 以提示调用方需要用户确认（而非直接放行，也非直接阻断）。
+        // 之前的实现是放行——存在无 a11y 时在支付 app 内 tap 的安全漏洞。
+        if (pageContext == null) return RiskAssessment(
+            RiskLevel.HIGH,
+            "无障碍服务未启用，无法获取页面上下文；设备写操作需要用户确认。建议在系统设置中开启无障碍服务以获得更精准的风险评估。"
+        )
 
         // 第一层：包名黑名单（银行/支付类 app 内的任何写操作都是 CRITICAL）
         if (UITreeSecurityFilter.isSensitiveApp(pageContext.packageName)) {

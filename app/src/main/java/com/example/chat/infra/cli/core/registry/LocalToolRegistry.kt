@@ -1,19 +1,19 @@
 package com.example.chat.infra.cli.core.registry
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.example.chat.infra.cli.tools.AccessibilityTool
-import com.example.chat.infra.cli.tools.DeviceTool
 import com.example.chat.infra.cli.tools.SystemTool
-import com.example.chat.infra.cli.tools.NetworkTool
 import com.example.chat.infra.cli.tools.AppTool
 import com.example.chat.infra.cli.tools.ScheduleTool
 import com.example.chat.infra.cli.tools.ScreenshotTool
 import com.example.chat.infra.cli.tools.VisionTool
 import com.example.chat.infra.cli.tools.LocationTool
+import com.example.chat.infra.cli.tools.DeviceControlTool
 import com.example.chat.infra.cli.tools.ShellTool
-import com.example.chat.infra.cli.tools.HumanAssistTool
 import com.example.chat.infra.cli.tools.FileTool
 import com.example.chat.infra.cli.tools.ImageGenerateTool
+import com.example.chat.infra.cli.tools.SkillGeneratorTool
 import com.example.chat.infra.cli.tools.TermuxTool
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.storage.PreferencesStorage
@@ -35,6 +35,7 @@ class LocalToolRegistry private constructor(
     }
 
     companion object {
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var INSTANCE: LocalToolRegistry? = null
 
@@ -49,20 +50,19 @@ class LocalToolRegistry private constructor(
      * 注册默认的工具类
      */
     private fun registerDefaultTools() {
-        register("DeviceTool", DeviceTool(context))
         register("SystemTool", SystemTool(context))
-        register("NetworkTool", NetworkTool(context))
         register("AppTool", AppTool(context))
         register("ScheduleTool", ScheduleTool(context))
         register("ScreenshotTool", ScreenshotTool(context))
         register("VisionTool", VisionTool(context, PreferencesStorage(context), SecureStorage(context), llmProviderFactory))
         register("LocationTool", LocationTool(context))
         register("ShellTool", ShellTool(context))
+        register("DeviceControlTool", DeviceControlTool(context))
         register("AccessibilityTool", AccessibilityTool(context))
-        register("HumanAssistTool", HumanAssistTool(context))
         register("ImageGenerateTool", ImageGenerateTool(context))
         register("FileTool", FileTool(context))
         register("TermuxTool", TermuxTool(context, PreferencesStorage(context)))
+        register("SkillGeneratorTool", SkillGeneratorTool(context))
     }
 
     /**

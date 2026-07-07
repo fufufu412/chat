@@ -33,6 +33,10 @@ object MCPAppsProtocol {
     // 兼容旧方法名
     const val METHOD_APP_READY = "app/ready"  // 应用初始化完成，准备交互（已废弃，保留兼容）
 
+    // 阶段 6 Layer 5: capability 刷新（Guest → Host，需要响应）
+    // HTML 端在检测到 capability 即将过期时调用，Host 返回新 token
+    const val METHOD_UI_REFRESH_CAPABILITY = "ui/refresh-capability"
+
     // ============ Host -> Guest 方法 ============
 
     const val METHOD_UI_TOOL_INPUT = "ui/notifications/tool-input"
@@ -41,6 +45,9 @@ object MCPAppsProtocol {
     const val METHOD_UI_RESOURCE_TEARDOWN = "ui/resource-teardown"
     const val METHOD_UI_INITIALIZED = "ui/notifications/initialized"  // UI 初始化完成通知
     const val METHOD_UI_HOST_CONTEXT_CHANGED = "ui/notifications/host-context-changed"  // Host 上下文变化
+    // Host 在 WebView 加载完成后推送：携带 instance 关联的 sessionId 等上下文
+    // 供 ClaudeCodeTool 之类的本地工具用——HTML 端拿到后调 pollClaudeStream({sessionId})
+    const val METHOD_UI_INSTANCE_CONTEXT = "ui/notifications/instance-context"
 }
 
 /**
@@ -75,3 +82,23 @@ data class MCPAppsError(
     val message: String,
     val data: Any? = null
 )
+
+/**
+ * MCP Apps JSON-RPC 错误码
+ *
+ * 参考 JSON-RPC 2.0 错误码区间规划：
+ * - -32768 .. -32000：服务端预定义错误（保留）
+ * - -32600 .. -32699：JSON-RPC 标准错误（parse/invalid/method-not-found/internal）
+ * - -32429：rate limit（MCP Apps 扩展）
+ * - -32400 .. -32499：Phase 1 A-2 capability 校验失败专用
+ */
+object MCPAppsErrorCode {
+    /** Method 不在 capability 允许的 JSON-RPC method 白名单中 */
+    const val METHOD_NOT_ALLOWED = -32401
+
+    /** Tool 不在 capability 允许的本地 tool 白名单中（allowedTools 非 null 时） */
+    const val TOOL_NOT_ALLOWED = -32402
+
+    /** Capability 不存在或已过期（token 无效 / TTL 超出） */
+    const val CAPABILITY_EXPIRED = -32403
+}

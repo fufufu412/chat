@@ -2,18 +2,23 @@ package com.example.chat.ui.role.tab
 
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
+import com.example.chat.infra.moments.MomentsRepository
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.moments.MomentsAdapter
 import com.example.chat.ui.moments.MomentsItem
 import dagger.hilt.android.AndroidEntryPoint
@@ -31,7 +36,12 @@ class MomentsFragment : Fragment() {
     @Inject
     lateinit var secureStorage: SecureStorage
 
+    @Inject
+    lateinit var momentsRepository: MomentsRepository
+
+    private lateinit var container: FrameLayout
     private lateinit var recyclerView: RecyclerView
+    private lateinit var emptyView: TextView
 
     private val backgroundPickerLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -52,102 +62,94 @@ class MomentsFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
+        // FrameLayout 包含 RecyclerView（数据态）和 TextView（空态），二者互斥显示
+        this.container = FrameLayout(requireContext()).apply {
+            setBackgroundColor(requireContext().getColor(R.color.miku_background))
+        }
+
         recyclerView = RecyclerView(requireContext()).apply {
             layoutManager = LinearLayoutManager(context)
-            setBackgroundColor(requireContext().getColor(R.color.miku_background))
             clipToPadding = false
         }
-        return recyclerView
+        this.container.addView(
+            recyclerView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        emptyView = TextView(requireContext()).apply {
+            text = "这里空空如也"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(requireContext().getColor(R.color.miku_text_secondary))
+            visibility = View.GONE
+        }
+        this.container.addView(
+            emptyView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        return this.container
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        loadMoments()
+        observeMoments()
     }
 
     fun refresh() {
-        loadMoments()
+        // Flow 是热的，重新订阅会立即拿到当前数据；这里直接重启观察即可
+        observeMoments()
     }
 
-    private fun loadMoments() {
-        val userNickname = preferencesStorage.userNickname ?: "我"
-        val userAvatar = preferencesStorage.userAvatarPath
-        val backgroundImage = secureStorage.momentsBackgroundImage
+    private fun observeMoments() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            momentsRepository.observePosts().collect { posts ->
+                if (posts.isEmpty()) {
+                    showEmptyState()
+                } else {
+                    showMoments(posts)
+                }
+            }
+        }
+    }
 
-        val items = buildMomentsData(userNickname, userAvatar, backgroundImage)
+    private fun showEmptyState() {
+        recyclerView.visibility = View.GONE
+        emptyView.visibility = View.VISIBLE
+    }
+
+    private fun showMoments(posts: List<MomentsItem.Post>) {
+        emptyView.visibility = View.GONE
+        recyclerView.visibility = View.VISIBLE
+        val items = buildMomentsItems(posts)
         recyclerView.adapter = MomentsAdapter(
             items,
-            onHeaderBackgroundClick = { backgroundPickerLauncher.launch("image/*") },
-            onLikeClick = { Toast.makeText(requireContext(), "点赞功能待实现", Toast.LENGTH_SHORT).show() },
-            onCommentClick = { Toast.makeText(requireContext(), "评论功能待实现", Toast.LENGTH_SHORT).show() }
+            onHeaderBackgroundClick = {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    backgroundPickerLauncher.launch("image/*")
+                }
+            },
+            onLikeClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "点赞功能待实现") },
+            onCommentClick = { ToastTop.show(requireActivity().findViewById(android.R.id.content), "评论功能待实现") }
         )
     }
 
-    private fun buildMomentsData(
-        nickname: String,
-        avatar: String?,
-        backgroundImage: String?
-    ): List<MomentsItem> {
-        val items = mutableListOf<MomentsItem>()
-
-        items.add(MomentsItem.Header(
-            backgroundImage = backgroundImage,
-            avatar = avatar,
-            nickname = nickname
-        ))
-
-        // 模拟朋友圈帖子数据
-        items.add(MomentsItem.Post(
-            id = "1",
-            userId = "user1",
-            userName = "张三",
-            userAvatar = null,
-            content = "今天天气真好！出门散散步，感受春天的气息。",
-            images = listOf(
-                "https://picsum.photos/200/200?random=1",
-                "https://picsum.photos/200/200?random=2",
-                "https://picsum.photos/200/200?random=3"
-            ),
-            timestamp = System.currentTimeMillis() - 300000,
-            likes = listOf("李四", "王五"),
-            comments = listOf(
-                MomentsItem.Comment("c1", "user2", "李四", "天气确实不错！", 0),
-                MomentsItem.Comment("c2", "user3", "王五", "春天来了", 0)
-            )
-        ))
-
-        items.add(MomentsItem.Post(
-            id = "2",
-            userId = "user2",
-            userName = "李四",
-            userAvatar = null,
-            content = "分享一组美食图片，看着都饿了！",
-            images = listOf(
-                "https://picsum.photos/200/200?random=4",
-                "https://picsum.photos/200/200?random=5"
-            ),
-            timestamp = System.currentTimeMillis() - 3600000,
-            likes = listOf("张三"),
-            comments = listOf(
-                MomentsItem.Comment("c3", "user1", "张三", "看着好想吃啊", 0)
-            )
-        ))
-
-        items.add(MomentsItem.Post(
-            id = "3",
-            userId = "user3",
-            userName = "王五",
-            userAvatar = null,
-            content = "周末愉快！看了场电影，很不错推荐给大家。",
-            images = emptyList(),
-            video = "https://example.com/video.mp4",
-            videoThumbnail = "https://picsum.photos/200/150?random=6",
-            timestamp = System.currentTimeMillis() - 86400000,
-            likes = emptyList(),
-            comments = emptyList()
-        ))
-
-        return items
+    /**
+     * 在帖子列表前拼上 Header（用户头像/昵称/朋友圈背景图）。
+     */
+    private fun buildMomentsItems(posts: List<MomentsItem.Post>): List<MomentsItem> {
+        val header = MomentsItem.Header(
+            backgroundImage = secureStorage.momentsBackgroundImage,
+            avatar = preferencesStorage.userAvatarPath,
+            nickname = preferencesStorage.userNickname ?: "我"
+        )
+        return listOf<MomentsItem>(header) + posts
     }
 
     private suspend fun copyBackgroundToInternalStorage(uri: Uri): String? {

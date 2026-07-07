@@ -1,141 +1,120 @@
 package com.example.chat.infra.cli.tools
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
-import com.amap.api.location.AMapLocation
-import com.amap.api.location.AMapLocationClient
-import com.amap.api.location.AMapLocationClientOption
-import com.amap.api.location.AMapLocationListener
 import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
+import com.example.chat.core.agent.tool.ToolStructuredResult
+import com.example.chat.core.response.LocationInfo
+import com.example.chat.infra.cache.LocationCache
+import com.example.chat.infra.location.LocationManager
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 
 /**
- * 定位工具类
- * 使用高德地图 SDK 获取精确位置（经纬度 + 详细地址）
+ * 定位工具
+ *
+ * 薄 adapter：
+ * - 优先复用 [LocationCache]（应用启动时已定过一次，30 分钟内直接命中）
+ * - 缓存失效或不存在时才调 [LocationManager.getCurrentLocation]
+ * - 拿到新结果同步写回 [LocationCache]
+ *
+ * 与 LLM 的契约（通过 [ToolStructuredResult] 三通道返回）：
+ * - 成功：返回 [LocationToolResult]，含 userMessage（可读文本）+ structured（city/lat/lng 等字段）
+ * - 失败：返回以「错误:」开头的字符串，ToolExecutor 据此标记 isError=true
  */
 @Tool(name = "LocationTool", category = "信息获取")
 class LocationTool(private val context: Context) {
 
+    /** 成功返回结构：userMessage 给 LLM 看，structured 供 {{stepN.output.city}} 直接命中 */
+    private data class LocationToolResult(
+        override val userMessage: String,
+        override val structured: Map<String, Any?>
+    ) : ToolStructuredResult {
+        override val extra: Map<String, Any?> get() = emptyMap()
+    }
+
     companion object {
         private const val TAG = "LocationTool"
+        private const val LLM_CACHE_VALIDITY_MS = 30 * 60 * 1000L
+        private const val LOCATION_TIMEOUT_MS = 10_000L
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    /**
-     * 获取当前位置的经纬度和详细地址
-     * 使用高德地图高精度定位：GPS + 网络混合模式
-     *
-     * @return 定位结果，包含 latitude、longitude、accuracy、地址信息
-     */
-    @ToolMethod(title = "获取位置", description = "获取当前设备的地理位置(经纬度和详细地址)，使用高德地图高精度定位")
-    suspend fun getLocation(): String = withContext(Dispatchers.IO) {
-        try {
-            val location = getAMapLocation()
-
-            if (location != null) {
-                val address = buildString {
-                    if (!location.province.isNullOrBlank()) append(location.province)
-                    if (!location.city.isNullOrBlank()) append(location.city)
-                    if (!location.district.isNullOrBlank()) append(location.district)
-                    if (!location.street.isNullOrBlank()) append(location.street)
-                    if (isEmpty()) {
-                        append(location.address ?: "未知地址")
-                    }
-                }
-
-                val result = buildString {
-                    append("定位成功：\n")
-                    append("纬度: ${location.latitude}\n")
-                    append("经度: ${location.longitude}\n")
-                    append("精度: ${location.accuracy}米\n")
-                    append("地址: $address\n")
-                    if (!location.poiName.isNullOrBlank()) {
-                        append("POI: ${location.poiName}\n")
-                    }
-                    append("定位方式: ${getLocationType(location.locationType)}\n")
-                    append("时间: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(location.time))}")
-                }
-                Log.i(TAG, result)
-                return@withContext result
-            } else {
-                return@withContext "错误: 无法获取位置信息，可能是定位服务未开启或权限不足"
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "定位异常", e)
-            "错误: 定位失败 - ${e.message}"
-        }
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface LocationToolEntryPoint {
+        fun locationCache(): LocationCache
+        fun locationManager(): LocationManager
     }
 
-    private suspend fun getAMapLocation(timeoutMs: Long = 15000): AMapLocation? {
-        return withTimeoutOrNull(timeoutMs) {
-            suspendCancellableCoroutine { continuation ->
-                mainHandler.post {
-                    var client: AMapLocationClient? = null
-                    try {
-                        AMapLocationClient.updatePrivacyShow(context, true, true)
-                        AMapLocationClient.updatePrivacyAgree(context, true)
+    private val deps by lazy {
+        EntryPointAccessors.fromApplication(context.applicationContext, LocationToolEntryPoint::class.java)
+    }
+    private val locationCache: LocationCache get() = deps.locationCache()
+    private val locationManager: LocationManager get() = deps.locationManager()
 
-                        client = AMapLocationClient(context)
+    @ToolMethod(
+        title = "获取位置",
+        description = "获取用户当前位置，包含地址、经纬度。"
+    )
+    suspend fun getLocation(): Any {
+        runCatching { locationCache.initialize() }
+            .onFailure { Log.w(TAG, "缓存初始化失败，继续走实时定位: ${it.message}") }
 
-                        val locationOption = AMapLocationClientOption().apply {
-                            locationMode = AMapLocationClientOption.AMapLocationMode.Hight_Accuracy
-                            isNeedAddress = true
-                            interval = 0
-                            isGpsFirst = false
-                            httpTimeOut = 30000
-                        }
-
-                        client.setLocationOption(locationOption)
-
-                        val locationListener = AMapLocationListener { location ->
-                            if (location != null && location.errorCode == 0) {
-                                client?.stopLocation()
-                                client?.onDestroy()
-                                continuation.resume(location)
-                            } else {
-                                Log.e(TAG, "定位失败: errorCode=${location?.errorCode}, errorInfo=${location?.errorInfo}")
-                                client?.stopLocation()
-                                client?.onDestroy()
-                                continuation.resume(null)
-                            }
-                        }
-
-                        client.setLocationListener(locationListener)
-                        client.startLocation()
-
-                        continuation.invokeOnCancellation {
-                            mainHandler.post {
-                                client?.stopLocation()
-                                client?.onDestroy()
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "创建定位客户端失败", e)
-                        client?.onDestroy()
-                        continuation.resume(null)
-                    }
-                }
+        if (locationCache.isCacheValid(LLM_CACHE_VALIDITY_MS)) {
+            val cached = locationCache.getCachedLocation()
+            if (cached != null) {
+                Log.d(TAG, "命中位置缓存: ${cached.address}")
+                return formatSuccess(cached)
             }
         }
+
+        val location = locationManager.getCurrentLocation(timeoutMs = LOCATION_TIMEOUT_MS)
+        if (location == null || location.errorCode != 0) {
+            val reason = when (location?.errorCode) {
+                null -> "定位超时（${LOCATION_TIMEOUT_MS / 1000}秒未返回）"
+                12 -> "缺少定位权限"
+                13 -> "定位服务未开启"
+                14 -> "GPS 信号弱，请到开阔地带重试"
+                else -> location.errorInfo?.takeIf { it.isNotBlank() } ?: "errorCode=${location.errorCode}"
+            }
+            Log.w(TAG, "定位失败: $reason")
+            return "错误: $reason"
+        }
+
+        val info = LocationInfo(
+            latitude = location.latitude, longitude = location.longitude,
+            address = locationManager.getAddressDescription(location), city = location.city
+        )
+        locationCache.cacheLocation(info)
+        return LocationToolResult(
+            userMessage = "当前位置：${info.address.orEmpty()}（${info.latitude}, ${info.longitude}）",
+            structured = buildStructured(info, location.province, location.district, location.street)
+        )
     }
 
-    private fun getLocationType(type: Int): String {
-        return when (type) {
-            1 -> "GPS定位"
-            2 -> "前次定位缓存"
-            4 -> "缓存定位"
-            5 -> "WiFi定位"
-            6 -> "基站定位"
-            8 -> "离线定位"
-            else -> "网络定位"
-        }
+    private fun formatSuccess(info: LocationInfo): LocationToolResult {
+        return LocationToolResult(
+            userMessage = "当前位置：${info.address.orEmpty()}（${info.latitude}, ${info.longitude}）",
+            structured = buildStructured(info)
+        )
+    }
+
+    /** 把可用字段填入 structured Map；空值跳过避免污染 */
+    private fun buildStructured(
+        info: LocationInfo,
+        province: String? = null,
+        district: String? = null,
+        street: String? = null
+    ): Map<String, Any?> = buildMap {
+        put("latitude", info.latitude)
+        put("longitude", info.longitude)
+        info.city?.takeIf { it.isNotBlank() }?.let { put("city", it) }
+        info.address?.takeIf { it.isNotBlank() }?.let { put("address", it) }
+        province?.takeIf { it.isNotBlank() }?.let { put("province", it) }
+        district?.takeIf { it.isNotBlank() }?.let { put("district", it) }
+        street?.takeIf { it.isNotBlank() }?.let { put("street", it) }
     }
 }

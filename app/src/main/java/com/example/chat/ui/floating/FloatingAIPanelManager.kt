@@ -15,15 +15,16 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.floating.model.FloatingChatUiState
 import com.example.chat.ui.floating.model.AiStatus
 import com.example.chat.ui.floating.model.TimelineItem
 import com.example.chat.ui.floating.model.ToolCallStatus
-import com.example.chat.ui.floating.submanagers.PanelAnimations
+import com.example.chat.ui.floating.animation.FloatingChatAnimations
 import com.example.chat.ui.floating.submanagers.PanelDragManager
+import com.example.chat.ui.floating.util.AvatarLoader
+import com.example.chat.ui.floating.util.TempFileCleaner
 import com.example.chat.ui.floating.submanagers.PanelImagePickerManager
 import com.example.chat.ui.floating.submanagers.PanelMinimizedManager
 import com.example.chat.ui.floating.submanagers.PanelScreenShareManager
@@ -50,7 +51,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -70,7 +70,7 @@ import javax.inject.Singleton
  * - PanelImagePickerManager: 图片选择
  * - PanelScreenShareManager: 屏幕共享
  * - PanelMinimizedManager: 最小化视图
- * - PanelAnimations: 动画
+ * - FloatingChatAnimations: 动画
  */
 @Singleton
 class FloatingAIPanelManager @Inject constructor(
@@ -82,7 +82,9 @@ class FloatingAIPanelManager @Inject constructor(
     private val slidingWindowMemory: SlidingWindowMemory,
     private val preferencesStorage: PreferencesStorage,
     private val secureStorage: SecureStorage,
-    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
+    private val llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory,
+    /** P0-4: 错误展示器 */
+    private val errorPresenter: com.example.chat.core.error.ErrorPresenter
 ) {
     companion object {
         private const val TAG = "FloatingAIPanel"
@@ -139,6 +141,9 @@ class FloatingAIPanelManager @Inject constructor(
         sessionId = "floating_${config.roleId}_${System.currentTimeMillis()}"
         slidingWindowMemory.forget(sessionId)
 
+        // 清理过期的临时文件
+        TempFileCleaner.cleanExpired(appContext)
+
         _uiState.value = FloatingChatUiState(ttsEnabled = preferencesStorage.ttsEnabled)
 
         setupLocalToolCenter()
@@ -148,7 +153,7 @@ class FloatingAIPanelManager @Inject constructor(
         initSubManagers()
 
         _uiState.update { it.copy(isVisible = true) }
-        PanelAnimations.animateEnter(floatingView!!)
+        floatingView?.let { FloatingChatAnimations.animateEnter(it) }
     }
 
     /**
@@ -265,33 +270,7 @@ class FloatingAIPanelManager @Inject constructor(
     private fun setupRoleInfo(view: View) {
         currentRole?.let { role ->
             view.findViewById<android.widget.TextView>(R.id.textName)?.text = role.name
-
-            val avatarView = view.findViewById<android.widget.ImageView>(R.id.imageAvatar)
-            loadAvatar(avatarView, role)
-        }
-    }
-
-    /**
-     * 加载头像
-     */
-    private fun loadAvatar(avatarView: android.widget.ImageView?, role: BotRole) {
-        if (!role.avatar.isNullOrBlank()) {
-            val avatarFile = File(appContext.filesDir, role.avatar)
-            if (avatarFile.exists()) {
-                avatarView?.load(avatarFile) {
-                    transformations(CircleCropTransformation())
-                    placeholder(R.drawable.default_avatar)
-                    error(R.drawable.default_avatar)
-                }
-            } else {
-                avatarView?.load(role.avatar) {
-                    transformations(CircleCropTransformation())
-                    placeholder(R.drawable.default_avatar)
-                    error(R.drawable.default_avatar)
-                }
-            }
-        } else {
-            avatarView?.setImageResource(R.drawable.default_avatar)
+            AvatarLoader.load(view.findViewById(R.id.imageAvatar), role, appContext)
         }
     }
 
@@ -300,6 +279,8 @@ class FloatingAIPanelManager @Inject constructor(
      */
     private fun setupInputArea(view: View) {
         val editTextInput = view.findViewById<EditText>(R.id.editTextInput)
+        // 覆盖 Material3 运行时默认的蓝色选中效果
+        editTextInput?.highlightColor = android.graphics.Color.TRANSPARENT
         editTextInput?.doAfterTextChanged { text ->
             _uiState.update { it.copy(inputText = text?.toString() ?: "") }
             updateSendButtonState()
@@ -388,13 +369,14 @@ class FloatingAIPanelManager @Inject constructor(
      */
     private fun createToolCallback(): ResponseGenerator.ToolExecutionCallback {
         return object : ResponseGenerator.ToolExecutionCallback {
-            override fun onToolStart(toolName: String, arguments: String, serverId: String?) {
-                Log.d(TAG, "Tool started: $toolName, serverId=$serverId")
+            override fun onToolStart(toolCallId: String, toolName: String, arguments: String, serverId: String?) {
+                Log.d(TAG, "Tool started: $toolName, toolCallId=$toolCallId, serverId=$serverId")
 
                 val toolCallItem = TimelineItem.ToolCallLog(
-                    id = "tool_${System.currentTimeMillis()}_$toolName",
+                    id = toolCallId.ifBlank { "tool_${System.currentTimeMillis()}_$toolName" },
                     timestamp = System.currentTimeMillis(),
                     toolName = toolName,
+                    toolCallId = toolCallId,
                     arguments = parseArgumentsToMap(arguments),
                     status = ToolCallStatus.RUNNING
                 )
@@ -409,12 +391,12 @@ class FloatingAIPanelManager @Inject constructor(
                 updateTimelineUI()
             }
 
-            override fun onToolResult(toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
-                Log.d(TAG, "Tool result: $toolName, error=$isError, serverId=$serverId")
+            override fun onToolResult(toolCallId: String, toolName: String, result: String, isError: Boolean, serverId: String?, invokeResult: com.example.chat.core.protocol.InvokeResult?) {
+                Log.d(TAG, "Tool result: $toolName, toolCallId=$toolCallId, error=$isError, serverId=$serverId")
 
                 _uiState.update { state ->
                     val updatedItems = state.timelineItems.map { item ->
-                        if (item is TimelineItem.ToolCallLog && item.toolName == toolName && item.status == ToolCallStatus.RUNNING) {
+                        if (item is TimelineItem.ToolCallLog && item.toolCallId == toolCallId && item.status == ToolCallStatus.RUNNING) {
                             item.copy(
                                 status = if (isError) ToolCallStatus.ERROR else ToolCallStatus.SUCCESS,
                                 result = result,
@@ -505,7 +487,7 @@ class FloatingAIPanelManager @Inject constructor(
     private fun handleError(error: Throwable) {
         Log.e(TAG, "消息处理失败", error)
         _uiState.update {
-            it.copy(isLoading = false, aiStatus = AiStatus.IDLE, error = error.message)
+            it.copy(isLoading = false, aiStatus = AiStatus.IDLE, error = errorPresenter.present(error).userMessage)
         }
         updateTimelineUI()
     }
@@ -580,8 +562,10 @@ class FloatingAIPanelManager @Inject constructor(
      */
     private fun restore() {
         minimizedManager.hide()
-        floatingView?.visibility = View.VISIBLE
-        PanelAnimations.animateEnter(floatingView!!)
+        floatingView?.let {
+            it.visibility = View.VISIBLE
+            FloatingChatAnimations.animateEnter(it)
+        }
     }
 
     // ==================== 隐藏 ====================
@@ -599,8 +583,9 @@ class FloatingAIPanelManager @Inject constructor(
 
         minimizedManager.hide()
 
-        PanelAnimations.animateExit(floatingView!!) {
-            floatingView?.let { windowManager?.removeViewImmediate(it) }
+        val view = floatingView ?: return
+        FloatingChatAnimations.animateExit(view) {
+            windowManager?.removeViewImmediate(view)
             floatingView = null
             _uiState.update { it.copy(isVisible = false) }
 
@@ -625,17 +610,9 @@ class FloatingAIPanelManager @Inject constructor(
      * 设置本地工具中心授权回调
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory)
+        val androidToolCenter = LocalToolCenter.getInstance(appContext, llmProviderFactory, preferencesStorage)
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
-            if (!preferencesStorage.localToolEnabled) {
-                android.widget.Toast.makeText(
-                    appContext,
-                    "本地工具功能未开启，请在设置中开启",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-                onResult(false)
-                return@setAuthorizationCallback
-            }
+            // localToolEnabled 总开关已下沉到 LocalToolCenter
             DeviceControlAuthActivity.start(appContext, operation, targetPackage, onResult)
         }
     }

@@ -29,22 +29,12 @@ class PromptRuntime @Inject constructor(
 
         // 预定义的模板 ID
         const val EMOTION_ANALYSIS = "emotion_analysis"
+        const val BOT_EMOTION_ANALYSIS = "bot_emotion_analysis"
         const val IMAGE_ENHANCE = "image_enhance"
-        const val CHAT_SYSTEM = "chat_system"
-        const val CHAT_SIMPLE = "chat_simple"
 
-        // 聊天子模板 ID
-        const val CHAT_LOCATION_TIME = "chat_location_time"
-        const val CHAT_CORE_IDENTITY = "chat_core_identity"
-        const val CHAT_BEHAVIOR_PARAMS = "chat_behavior_params"
-        const val CHAT_MEMORY_HINTS = "chat_memory_hints"
-        const val CHAT_EXAMPLES = "chat_examples"
-        const val CHAT_PRONOUN_GUIDANCE = "chat_pronoun_guidance"
-        const val CHAT_STYLE_GUIDANCE = "chat_style_guidance"
-        const val CHAT_TOOL_CONTEXT = "chat_tool_context"
-
-        // Agent 模板 ID
-        const val AGENT_SUMMARIZE = "agent_summarize"     // Agent 结果归纳模板（角色润色）
+        // Agent 模板 ID（ReAct 引擎的 system prompt 拆层）
+        const val AGENT_WORK_METHOD = "agent_work_method"          // 工作方式（finish/ask_user/delegate_tasks 等元工具约定）
+        const val AGENT_CURRENT_ENVIRONMENT = "agent_current_environment"  // 当前环境（时间/位置/无障碍服务）
 
         // 行程调度模板 ID
         const val SCHEDULER_USER_REMINDER = "scheduler_user_reminder"       // 用户行程提醒
@@ -52,13 +42,18 @@ class PromptRuntime @Inject constructor(
         const val SCHEDULER_AI_DAILY_GENERATE = "scheduler_ai_daily_generate" // AI每日行程生成
         const val SCHEDULER_SELFIE_PROMPT = "scheduler_selfie_prompt"       // 自拍照片生成
 
-        // SubAgent 模板 ID
-        const val SUBAGENT_SYSTEM = "subagent_system"
+        // 响应润色模板 ID
+        const val TOOL_RESULT_TASK = "tool_result_task"
+        const val TOOL_RESULT_IDENTITY_REFRAME = "tool_result_identity_reframe"
+        const val FAST_FINISH_TASK = "fast_finish_task"
+        const val EMOJI_STICKER_TASK = "emoji_sticker_task"
 
         // 静态子模板（不依赖动态变量，可跨会话缓存）
         val STATIC_TEMPLATES = setOf(
-            CHAT_STYLE_GUIDANCE,
-            CHAT_PRONOUN_GUIDANCE
+            AGENT_WORK_METHOD,
+            FAST_FINISH_TASK,
+            EMOJI_STICKER_TASK,
+            TOOL_RESULT_IDENTITY_REFRAME
         )
     }
 
@@ -169,16 +164,6 @@ class PromptRuntime @Inject constructor(
     }
 
     /**
-     * 渲染聊天系统 Prompt
-     */
-    fun renderChatPrompt(
-        templateId: String,
-        context: Map<String, Any>
-    ): RenderResult {
-        return render(templateId, context)
-    }
-
-    /**
      * 使用自定义模板渲染（带缓存）
      */
     fun render(
@@ -263,6 +248,30 @@ class PromptRuntime @Inject constructor(
     }
 
     /**
+     * 仅重试 Nacos 通道（用于 ConfigManager 初始化完成后兜底走 Nacos）
+     *
+     * 配合 AppInitializer 流程：
+     * 1. initialize() 阶段 NacosConfig 未注入，走 assets
+     * 2. ConfigManager.initialize() 完成后调本方法，重新走 Nacos
+     * 3. 命中则覆盖现有 templates，未命中则保持 assets 内容不变
+     */
+    suspend fun retryLoadFromNacos(): Result<Unit> {
+        return try {
+            val hit = templateLoader.retryLoadFromNacosOnly()
+            if (hit) {
+                warmupStaticCache()
+                Log.i(TAG, "Prompt Runtime Nacos 重试完成: ${templateLoader.getStats()}")
+            } else {
+                Log.i(TAG, "Prompt Runtime Nacos 重试未命中，保持 assets 内容")
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.w(TAG, "Prompt Runtime Nacos 重试异常: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
      * 获取模板统计信息
      */
     fun getStats(): TemplateStats {
@@ -288,208 +297,4 @@ class PromptRuntime @Inject constructor(
      * 是否已初始化
      */
     fun isInitialized(): Boolean = initialized
-
-    /**
-     * 渲染聊天系统 Prompt（组合多个子模板）
-     *
-     * @param context 包含所有子模板所需变量的上下文
-     * @return 渲染结果
-     */
-    fun renderChatSystemPrompt(context: ChatPromptContext): RenderResult {
-        ensureInitializedSync()
-
-        val sections = mutableMapOf<String, String>()
-        val errors = mutableListOf<String>()
-
-        // 1. 渲染位置时间部分
-        val locationTimeResult = render(CHAT_LOCATION_TIME, context.toLocationTimeContext())
-        if (locationTimeResult.success) {
-            sections["locationTimeSection"] = locationTimeResult.result
-        } else {
-            errors.addAll(locationTimeResult.errors)
-        }
-
-        // 2. 渲染核心身份部分
-        val identityResult = render(CHAT_CORE_IDENTITY, context.toIdentityContext())
-        if (identityResult.success) {
-            sections["coreIdentitySection"] = identityResult.result
-        } else {
-            errors.addAll(identityResult.errors)
-        }
-
-        // 3. 渲染行为参数部分（可选）
-        if (context.hasBehaviorParams()) {
-            val behaviorResult = render(CHAT_BEHAVIOR_PARAMS, context.toBehaviorContext())
-            if (behaviorResult.success) {
-                sections["behaviorSection"] = behaviorResult.result
-            }
-        }
-
-        // 4. 渲染记忆线索部分（可选）
-        if (context.hasMemory()) {
-            val memoryResult = render(CHAT_MEMORY_HINTS, context.toMemoryContext())
-            if (memoryResult.success) {
-                sections["memorySection"] = memoryResult.result
-            }
-        }
-
-        // 5. 渲染工具执行记录部分（可选）
-        Log.d(TAG, "renderChatSystemPrompt: hasToolRecords=${context.hasToolRecords()}, toolRecords.size=${context.toolRecords.size}")
-        if (context.hasToolRecords()) {
-            val toolContext = context.toToolContextMap()
-            Log.d(TAG, "renderChatSystemPrompt: toolContext=$toolContext")
-            val toolResult = render(CHAT_TOOL_CONTEXT, toolContext)
-            Log.d(TAG, "renderChatSystemPrompt: toolResult.success=${toolResult.success}, toolResult.result=${toolResult.result.take(100)}")
-            if (toolResult.success) {
-                sections["toolContextSection"] = toolResult.result
-            } else {
-                Log.w(TAG, "renderChatSystemPrompt: tool render failed: ${toolResult.errors}")
-                errors.addAll(toolResult.errors)
-            }
-        }
-
-        // 6. 渲染对话示例部分
-        val examplesResult = render(CHAT_EXAMPLES, context.toExamplesContext())
-        if (examplesResult.success) {
-            sections["examplesSection"] = examplesResult.result
-        }
-
-        // 7. 渲染代词语义说明部分（静态缓存）
-        val pronounResult = render(CHAT_PRONOUN_GUIDANCE, context.toPronounContext())
-        if (pronounResult.success) {
-            sections["pronounGuidanceSection"] = pronounResult.result
-        } else {
-            errors.addAll(pronounResult.errors)
-        }
-
-        // 8. 渲染对话风格指导部分（静态缓存）
-        val styleResult = render(CHAT_STYLE_GUIDANCE, emptyMap())
-        if (styleResult.success) {
-            sections["styleGuidanceSection"] = styleResult.result
-        } else {
-            errors.addAll(styleResult.errors)
-        }
-
-        // 如果有错误，返回失败
-        if (errors.isNotEmpty()) {
-            return RenderResult(false, "", errors)
-        }
-
-        // 渲染主模板
-        return render(CHAT_SYSTEM, sections)
-    }
-
-    /**
-     * 渲染单个子模板
-     */
-    fun renderSubTemplate(templateId: String, context: Map<String, Any>): RenderResult {
-        return render(templateId, context)
-    }
-}
-
-/**
- * 聊天 Prompt 上下文
- * 封装所有聊天系统 Prompt 所需的变量
- */
-data class ChatPromptContext(
-    // 角色信息
-    val roleName: String,
-    val rolePrompt: String = "",
-    val hasCustomPrompt: Boolean = false,
-
-    // 位置时间
-    val currentTime: String = "",
-    val currentWeekday: String = "",
-    val hasLocation: Boolean = false,
-    val locationAddress: String = "",
-    val locationLatitude: String = "",
-    val locationLongitude: String = "",
-
-    // 行为参数
-    val isCold: Boolean = false,
-    val isWarm: Boolean = false,
-    val isMelancholy: Boolean = false,
-    val isProtective: Boolean = false,
-    val isPlayful: Boolean = false,
-    val hasEmotionRecovered: Boolean = false,
-
-    // 记忆
-    val memoryFragments: List<String> = emptyList(),
-
-    // 示例
-    val examples: List<Map<String, String>> = emptyList(),
-
-    // 工具执行记录（经去冗余过滤后的有效记录）
-    val toolRecords: List<Map<String, String>> = emptyList()
-) {
-    fun hasBehaviorParams(): Boolean {
-        return isCold || isWarm || isMelancholy || isProtective || isPlayful || hasEmotionRecovered
-    }
-
-    fun hasMemory(): Boolean = memoryFragments.isNotEmpty()
-
-    fun hasToolRecords(): Boolean = toolRecords.isNotEmpty()
-
-    fun toLocationTimeContext(): Map<String, Any> = mapOf(
-        "currentTime" to currentTime,
-        "currentWeekday" to currentWeekday,
-        "hasLocation" to hasLocation,
-        "locationAddress" to locationAddress,
-        "locationLatitude" to locationLatitude,
-        "locationLongitude" to locationLongitude
-    )
-
-    fun toIdentityContext(): Map<String, Any> = mapOf(
-        "roleName" to roleName,
-        "rolePrompt" to rolePrompt,
-        "hasCustomPrompt" to hasCustomPrompt
-    )
-
-    fun toBehaviorContext(): Map<String, Any> = mapOf(
-        "isCold" to isCold,
-        "isWarm" to isWarm,
-        "isMelancholy" to isMelancholy,
-        "isProtective" to isProtective,
-        "isPlayful" to isPlayful,
-        "hasEmotionRecovered" to hasEmotionRecovered
-    )
-
-    fun toMemoryContext(): Map<String, Any> = mapOf(
-        "hasMemory" to hasMemory(),
-        "memoryFragments" to memoryFragments
-    )
-
-    fun toToolContextMap(): Map<String, Any> = mapOf(
-        "hasToolRecords" to hasToolRecords(),
-        "toolRecords" to toolRecords
-    )
-
-    fun toExamplesContext(): Map<String, Any> = mapOf(
-        "examples" to examples,
-        "hasNoExamples" to examples.isEmpty()
-    )
-
-    fun toPronounContext(): Map<String, Any> = mapOf(
-        "roleName" to roleName
-    )
-
-    fun toSimpleContext(): Map<String, Any> = mapOf(
-        "currentTime" to currentTime,
-        "currentWeekday" to currentWeekday,
-        "hasLocation" to hasLocation,
-        "locationAddress" to locationAddress,
-        "locationLatitude" to locationLatitude,
-        "locationLongitude" to locationLongitude,
-        "roleName" to roleName,
-        "rolePrompt" to rolePrompt,
-        "hasCustomPrompt" to hasCustomPrompt,
-        "isCold" to isCold,
-        "isWarm" to isWarm,
-        "isMelancholy" to isMelancholy,
-        "isProtective" to isProtective,
-        "isPlayful" to isPlayful,
-        "hasEmotionRecovered" to hasEmotionRecovered,
-        "hasToolRecords" to hasToolRecords(),
-        "toolRecords" to toolRecords
-    )
 }

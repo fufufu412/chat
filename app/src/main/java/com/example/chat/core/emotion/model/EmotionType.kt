@@ -2,7 +2,7 @@ package com.example.chat.core.emotion.model
 
 /**
  * 细粒度情感类型枚举 (参考 Ekman, Plutchik 和 Pi AI 的情感模型)
- * 共 28 种细粒度情感，比原始 8 种更能捕捉用户复杂情感状态
+ * 共 29 种细粒度情感，比原始 8 种更能捕捉用户复杂情感状态
  */
 enum class EmotionType(
     val category: EmotionCategory,
@@ -52,6 +52,7 @@ enum class EmotionType(
     SURPRISE(EmotionCategory.NEUTRAL, "惊讶", "惊讶、意外、震惊"),
     CONFUSION(EmotionCategory.NEUTRAL, "困惑", "困惑、迷茫、不解"),
     CURIOSITY(EmotionCategory.NEUTRAL, "好奇", "好奇、感兴趣、想知道"),
+    AFFIRMATION(EmotionCategory.NEUTRAL, "确认", "回应性确认、认同、附和、简单答应"),
     NEUTRAL(EmotionCategory.NEUTRAL, "中性", "中性、平静、无情绪"),
 
     // ========== 特殊情感（用于特殊场景）==========

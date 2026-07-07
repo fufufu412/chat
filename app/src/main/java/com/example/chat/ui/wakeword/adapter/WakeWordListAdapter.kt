@@ -1,5 +1,6 @@
 package com.example.chat.ui.wakeword.adapter
 
+import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -163,6 +164,7 @@ class WakeWordListAdapter(
         // 检查是否处于展开状态
         fun isSwipedOpen(): Boolean = isSwipedOpen
 
+        @SuppressLint("ClickableViewAccessibility")
         private fun setupSwipeGesture() {
             var startX = 0f
             var lastX = 0f

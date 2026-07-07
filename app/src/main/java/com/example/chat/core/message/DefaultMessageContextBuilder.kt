@@ -84,6 +84,53 @@ class DefaultMessageContextBuilder @Inject constructor(
     }
 
     /**
+     * 创建表情包用户 UI 消息
+     */
+    override fun createEmojiUserUiMessage(
+        stickerName: String,
+        stickerDescription: String,
+        emotionTags: List<String>,
+        imageUri: String
+    ): ChatUiMessage {
+        return ChatUiMessage(
+            id = UUID.randomUUID().toString(),
+            sender = Sender.USER,
+            type = "EMOJI",
+            content = stickerName,
+            timestamp = System.currentTimeMillis(),
+            localImageUri = imageUri,
+            hideTextInBubble = true
+        )
+    }
+
+    /**
+     * 创建表情包用户消息（用于记忆存储）
+     */
+    override fun createEmojiUserMessage(
+        stickerName: String,
+        stickerDescription: String,
+        emotionTags: List<String>,
+        sessionId: String
+    ): Message {
+        val emotionTagsStr = emotionTags.joinToString("、")
+        val content = "[用户发送了表情包: $stickerName]\n描述：$stickerDescription\n情绪标签：$emotionTagsStr"
+
+        return Message(
+            id = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            sender = Sender.USER,
+            type = MessageType.EMOJI,
+            content = content,
+            timestamp = System.currentTimeMillis(),
+            metadata = mapOf(
+                "emojiStickerName" to stickerName,
+                "emojiStickerDescription" to stickerDescription,
+                "emojiEmotionTags" to emotionTags
+            )
+        )
+    }
+
+    /**
      * 处理图片 URI，转换为 Base64
      */
     override suspend fun processImageToBase64(imageUri: String): Result<String> {

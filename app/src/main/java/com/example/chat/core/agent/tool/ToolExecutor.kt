@@ -7,14 +7,19 @@ import com.example.chat.core.error.AgentError
 import com.example.chat.core.error.ErrorClassifier
 import com.example.chat.core.error.ErrorContext
 import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.protocol.local.LocalMCPServer
+import com.google.gson.JsonObject
 import com.example.chat.infra.cli.core.LocalToolCenter
 import com.example.chat.infra.cli.core.LocalToolProvider
 import com.example.chat.infra.cli.core.ToolResult
+import com.example.chat.infra.cli.core.registry.GeneratedToolRegistryBridge
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.service.accessibility.UITreeAccessibilityService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,15 +29,16 @@ class ToolExecutor @Inject constructor(
     private val mcpManager: MCPManager,
     private val circuitBreaker: ToolCircuitBreaker,
     private val llmProviderFactory: LLMProviderFactory,
-    private val errorClassifier: ErrorClassifier
+    private val errorClassifier: ErrorClassifier,
+    private val preferencesStorage: com.example.chat.infra.storage.PreferencesStorage,
+    private val chatDatabase: com.example.chat.infra.storage.ChatDatabase,
+    private val toolReflector: ToolReflector,
+    private val agentConfigLoader: com.example.chat.core.agent.config.AgentConfigLoader,
 ) {
     companion object {
         private const val TAG = "ToolExecutor"
-        const val DEFAULT_TIMEOUT_MS = 30_000L
-        private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage", "askUser", "generateImage", "enhanceImagePrompt", "readFile", "createFile")
-        private const val LONG_TIMEOUT_MS = 120_000L
-        /** 设备写操作后等待 UI 稳定的延迟时间（保险延迟，AccessibilityTool 内部已有验证） */
-        private const val DEVICE_ACTION_DELAY_MS = 200L
+        /** 长耗时工具名单（getTimeoutMs 取长超时） */
+        private val LONG_TIMEOUT_TOOLS = setOf("analyzeImage", "generateImage", "enhanceImagePrompt", "readFile", "createFile")
 
         // 匹配 emoji：surrogate pair 序列（补充平面 emoji）+ BMP 上的符号/修饰符
         private val EMOJI_REGEX = Regex(
@@ -64,17 +70,50 @@ class ToolExecutor @Inject constructor(
         "waitForElement", "getCurrentPageInfo"
     )
 
-    suspend fun executeLocal(toolName: String, args: Map<String, Any?>): ToolExecuteResult {
+    suspend fun executeLocal(toolName: String, args: Map<String, Any?>, sessionId: String? = null): ToolExecuteResult {
+        // sessionId → roleId：授权缓存按角色隔离
+        val roleId: String? = sessionId?.let { sid ->
+            runCatching { chatDatabase.sessionDao().getSession(sid)?.roleId }
+                .onFailure { android.util.Log.w(TAG, "查询 session roleId 失败: ${it.message}") }
+                .getOrNull()
+        }
         return safeExecute(toolName) {
+            // P1: 本地工具单步超时保护
             val block: suspend () -> ToolExecuteResult = {
-                val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory)
-                val text = when (val result = toolCenter.callByMethodNameSuspend(toolName, args)) {
-                    is ToolResult.Success -> result.value?.toString() ?: "执行成功"
-                    is ToolResult.Error -> "错误: ${result.message}"
-                    is ToolResult.PendingAuthorization -> "需要授权: ${result.operation.name}"
-                }
-                val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
-                ToolExecuteResult(text, isError = hasError)
+                withTimeoutOrNull(getTimeoutMs(toolName)) {
+                    val toolCenter = LocalToolCenter.getInstance(context, llmProviderFactory, preferencesStorage)
+                    val empty: Map<String, Any?> = emptyMap()
+                    val (text, structured, extra) = when (val result = toolCenter.callByMethodNameSuspend(toolName, args, roleId)) {
+                        is ToolResult.Success -> {
+                            val value = result.value
+                            when (value) {
+                                is com.example.chat.core.agent.tool.ToolStructuredResult ->
+                                    Triple(value.userMessage, value.structured, value.extra)
+                                null -> Triple("执行成功", empty, empty)
+                                else -> Triple(value.toString(), empty, empty)
+                            }
+                        }
+                        is ToolResult.Error -> Triple("错误: ${result.message}", empty, empty)
+                        is ToolResult.PendingAuthorization -> Triple("需要授权: ${result.operation.name}", empty, empty)
+                    }
+                    val hasError = text.startsWith("错误:") || text.startsWith("需要授权:")
+                    // mcpAppUri 优先级：ToolStructuredResult.extra.mcpAppUri > @ToolMethod 注解元数据
+                    // 脚本型 skill 无 Kotlin 类可挂注解，通过 SKILL.md frontmatter 声明 + extra 透传；
+                    // Kotlin 工具（ScheduleTool 等）继续走注解路径；二者并存不冲突。
+                    val fromExtra = extra["mcpAppUri"] as? String
+                    val mcpAppUri = fromExtra ?: GeneratedToolRegistryBridge.mcpAppUri[toolName]
+                    ToolExecuteResult(
+                        text = text,
+                        isError = hasError,
+                        structured = structured,
+                        extra = extra,
+                        serverId = LocalMCPServer.SERVER_ID,  // 本地工具始终来自 local server
+                        mcpAppUri = mcpAppUri                 // 优先级：extra > 注解
+                    )
+                } ?: ToolExecuteResult(
+                    "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
+                    isError = true
+                )
             }
 
             // 写操作互斥（tap/swipe/输入等会修改设备状态）
@@ -91,7 +130,18 @@ class ToolExecutor @Inject constructor(
         return safeExecute(toolName) {
             val serverId = mcpManager.getServerIdByToolName(toolName)
                 ?: return@safeExecute ToolExecuteResult("错误: 未找到工具 '$toolName' 对应的MCP服务", isError = true)
-            val result = mcpManager.invokeTool(serverId, toolName, args)
+            // P1: MCP 工具单步超时保护，防止一个工具卡死耗尽子 Agent 整体预算
+            val result = withTimeoutOrNull(getTimeoutMs(toolName)) {
+                mcpManager.invokeTool(serverId, toolName, args)
+            } ?: return@safeExecute ToolExecuteResult(
+                "错误: 工具 $toolName 执行超时（${getTimeoutMs(toolName) / 1000}秒）",
+                isError = true
+            )
+            // mcpAppUri 优先级：invokeResult.result.uiResource（运行时声明）> tool meta.ui.resourceUri（注解声明）
+            // 与 executeLocal 保持一致的优先级策略：runtime > static。
+            val staticMeta = mcpManager.getToolByName(toolName)?.meta?.ui?.resourceUri
+            val runtimeFromResult = (result.result as? JsonObject)?.get("uiResource")?.takeIf { it.isJsonPrimitive }?.asString
+            val mcpAppUri = runtimeFromResult ?: staticMeta
             Log.d(TAG, "executeMcp[$toolName] success=${result.success}, result=${result.result?.toString()?.take(500)}, error=${result.error}")
             if (result.success) {
                 val hasContent = result.result != null
@@ -99,7 +149,8 @@ class ToolExecutor @Inject constructor(
                     text = if (hasContent) result.result.toString() else "执行成功（无返回内容）",
                     serverId = serverId,
                     invokeResult = result,
-                    isEmpty = !hasContent
+                    isEmpty = !hasContent,
+                    mcpAppUri = mcpAppUri
                 )
             } else {
                 ToolExecuteResult(
@@ -112,11 +163,37 @@ class ToolExecutor @Inject constructor(
         }
     }
 
-    suspend fun execute(toolName: String, args: Map<String, Any?>, sessionId: String = "default"): ToolExecuteResult {
-        // 熔断检查：工具已熔断时直接返回错误，避免浪费调用
-        if (!circuitBreaker.canCall(sessionId, toolName)) {
-            Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId），跳过调用")
-            return ToolExecuteResult("错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式", isError = true)
+    /**
+     * 修复历史：原签名为 `sessionId: String = "default"`，所有未传 sessionId
+     * 的调用方共享同一熔断计数，互相污染。改为必填参数后编译期强制传入。
+     */
+    suspend fun execute(toolName: String, args: Map<String, Any?>, sessionId: String): ToolExecuteResult {
+        // 把 sessionId 装入协程上下文，供 HumanAssistTool 等需要 sessionId 的工具读取
+        return withContext(ToolSessionContext(sessionId)) {
+            executeInternal(toolName, args, sessionId)
+        }
+    }
+
+    private suspend fun executeInternal(
+        toolName: String,
+        args: Map<String, Any?>,
+        sessionId: String
+    ): ToolExecuteResult {
+        // 三层粒度熔断检查：传入 argsHash 让 Layer 1 参与判断
+        val argsHash = ToolArgsFingerprint.compute(args)
+        if (!circuitBreaker.canCallCategorized(sessionId, toolName, argsHash)) {
+            Log.w(TAG, "工具 $toolName 已熔断（session=$sessionId, argsHash=$argsHash），跳过调用")
+            // 已熔断也尝试拼接反思文本，让 LLM 知道为什么
+            val reflection = toolReflector.buildReflection(
+                sessionId = sessionId,
+                toolName = toolName,
+                triggeredLayer = ToolReflector.Layer.TOOL_LEVEL
+            )
+            val baseMsg = "错误: 工具 $toolName 暂时不可用（连续失败已熔断），请换用其他方式"
+            return ToolExecuteResult(
+                if (reflection != null) baseMsg + "\n" + reflection else baseMsg,
+                isError = true
+            )
         }
 
         // 风险评估：设备写操作前检查页面上下文
@@ -134,30 +211,53 @@ class ToolExecutor @Inject constructor(
         }
 
         val result = if (toolName in LocalToolProvider.LOCAL_TOOL_NAMES) {
-            executeLocal(toolName, args)
+            executeLocal(toolName, args, sessionId)
         } else {
             executeMcp(toolName, args)
         }
 
         // 设备写操作执行后等待 UI 稳定，避免连续操作导致误触
         if (toolName in deviceWriteTools && !result.isError) {
-            kotlinx.coroutines.delay(DEVICE_ACTION_DELAY_MS)
+            kotlinx.coroutines.delay(
+                agentConfigLoader.effectiveToolConfig(preferencesStorage).deviceActionDelayMs
+            )
         }
 
-        // 记录成功/失败到熔断器
-        if (ObservationUtils.isErrorObservation(result.text)) {
-            circuitBreaker.recordFailure(sessionId, toolName)
+        // 失败判定：result.isError 是主信号，文本前缀为兜底
+        val isFailure = ToolErrorClassifier.isFailure(result) || ObservationUtils.isErrorObservation(result.text)
+
+        val finalResult = if (isFailure) {
+            // 分类错误 → 同时记录三层计数 → 拿到本次触发的熔断层 → 让反思器记录素材 → 拼接反思文本
+            val category = ToolErrorClassifier.classifyResult(result)
+            toolReflector.recordAttempt(sessionId, toolName, args, category, result.text)
+            val trip = circuitBreaker.recordFailureCategorized(sessionId, toolName, argsHash, category)
+            if (trip != null) {
+                Log.w(TAG, "熔断触发: tool=$toolName layer=${trip.layer} count=${trip.count}")
+                val reflection = toolReflector.buildReflection(
+                    sessionId = sessionId,
+                    toolName = toolName,
+                    triggeredLayer = trip.layer
+                )
+                if (reflection != null) result.copy(text = result.text + reflection) else result
+            } else {
+                result
+            }
         } else {
-            circuitBreaker.recordSuccess(sessionId, toolName)
+            // 成功 → 清理三层计数 + 反思素材
+            circuitBreaker.recordSuccessCategorized(sessionId, toolName, argsHash)
+            toolReflector.recordSuccess(sessionId, toolName)
+            result
         }
 
         // 过滤工具结果中的 emoji，避免 emoji 污染 agent 上下文和最终回复
-        val cleanText = stripEmojis(result.text)
-        return if (cleanText != result.text) result.copy(text = cleanText) else result
+        val cleanText = stripEmojis(finalResult.text)
+        return if (cleanText != finalResult.text) finalResult.copy(text = cleanText) else finalResult
     }
 
     fun getTimeoutMs(toolName: String): Long {
-        return if (toolName in LONG_TIMEOUT_TOOLS) LONG_TIMEOUT_MS else DEFAULT_TIMEOUT_MS
+        // user-level 偏好 > agent_config.json 默认值（运行时生效）
+        val toolCfg = agentConfigLoader.effectiveToolConfig(preferencesStorage)
+        return if (toolName in LONG_TIMEOUT_TOOLS) toolCfg.longTimeoutMs else toolCfg.defaultTimeoutMs
     }
 
     private suspend fun safeExecute(

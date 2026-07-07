@@ -1,6 +1,7 @@
 package com.example.chat.ui.chat.adapter
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -14,6 +15,7 @@ import com.example.chat.databinding.ItemMessageVoiceBinding
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.databinding.ItemMessageFileBinding
 import com.example.chat.databinding.ItemMessageFileUserBinding
+import com.example.chat.databinding.ItemMessageRevokedBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.player.AudioPlayerController
 import com.example.chat.ui.chat.QuotedMessage
@@ -23,20 +25,17 @@ import java.util.concurrent.TimeUnit
  * Chat message adapter with pixel-style rendering
  */
 class ChatMessageAdapter(
-    private val onImageClick: ((String) -> Unit)? = null,
-    private val onBotImageClick: ((String) -> Unit)? = null,
-    private val onBotMessageDoubleClick: ((String) -> Unit)? = null,  // 双击头像显示日志
-    private val onQuoteMessage: ((ChatUiMessage) -> Unit)? = null,  // 引用消息回调
-    private val onQuoteClick: ((QuotedMessage) -> Unit)? = null,  // 点击引用预览回调
+    private val listener: MessageInteractionListener,
     private var userAvatarPath: String? = null,
     private var botAvatarPath: String? = null,
-    private val audioPlayerController: AudioPlayerController? = null,  // 新增
-    private val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null,  // MCP Apps 渲染器
-    private val mcpManager: com.example.chat.core.protocol.MCPManager? = null,  // MCP Manager（用于缓存状态检查）
-    private val onMCPAppReload: ((String, String, String) -> Unit)? = null,  // MCP App 重新加载回调 (serverId, uiUri, messageId)
-    private val onMCPAppTtlRenew: ((String) -> Unit)? = null,  // MCP App TTL 续期回调 (messageId)
-    private val onFileClick: ((String, String, String) -> Unit)? = null,  // 文件点击回调 (filePath, fileName, fileType)
-    private val onFileLongPress: ((String, String, String) -> Unit)? = null  // 文件长按回调 (filePath, fileName, fileType)
+    private val audioPlayerController: AudioPlayerController? = null,
+    private val mcpAppsRenderer: com.example.chat.core.protocol.mcpapps.MCPAppsRenderer? = null,
+    private val mcpManager: com.example.chat.core.protocol.MCPManager? = null,
+    /**
+     * TypingMessageViewHolder 的 streamLog 已提升为进程级 Hilt 单例。
+     * Adapter 不直接消费，仅作为构造参数透传给 TypingMessageViewHolder。
+     */
+    private val typingStreamStore: com.example.chat.ui.chat.widget.TypingStreamStore,
 ) : ListAdapter<ChatUiMessage, RecyclerView.ViewHolder>(ChatDiffCallback()) {
 
     fun setBotAvatarPath(path: String?) {
@@ -122,11 +121,13 @@ class ChatMessageAdapter(
         private const val VIEW_TYPE_MCP_APP = 8  // MCP App 消息
         private const val VIEW_TYPE_FILE = 9  // 文件消息（AI/bot）
         private const val VIEW_TYPE_FILE_USER = 10  // 文件消息（用户）
+        private const val VIEW_TYPE_REVOKED = 11  // 撤回消息（居中系统消息样式）
     }
 
     override fun getItemViewType(position: Int): Int {
         val message = getItem(position)
         return when {
+            message.isRevoked -> VIEW_TYPE_REVOKED  // 撤回消息使用独立布局
             message.type == "IMAGE_GEN_LOADING" -> VIEW_TYPE_IMAGE_GEN_LOADING
             message.type == "VOICE_CALL" && message.sender == Sender.USER -> VIEW_TYPE_VOICE_CALL_USER
             message.type == "VOICE_CALL" && message.sender == Sender.BOT -> VIEW_TYPE_VOICE_CALL_BOT
@@ -150,7 +151,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                UserMessageViewHolder(binding, onImageClick, onQuoteMessage, onQuoteClick)
+                UserMessageViewHolder(binding, listener::onImageClick, listener::onMessageLongClick, listener::onQuoteClick)
             }
             VIEW_TYPE_TYPING -> {
                 val binding = ItemMessageTypingBinding.inflate(
@@ -158,7 +159,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                TypingMessageViewHolder(binding)
+                TypingMessageViewHolder(binding, typingStreamStore)
             }
             VIEW_TYPE_IMAGE_GEN_LOADING -> {
                 val binding = ItemMessageImageGenLoadingBinding.inflate(
@@ -190,7 +191,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                VoiceMessageViewHolder(binding, audioPlayerController, onBotMessageDoubleClick)
+                VoiceMessageViewHolder(binding, audioPlayerController, listener::onBotMessageDoubleClick, listener::onVoiceMessageLongClick)
             }
             VIEW_TYPE_TTS_AUDIO_LOADING -> {
                 // 加载中状态复用 VoiceMessageViewHolder，显示加载动画
@@ -199,7 +200,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                VoiceMessageViewHolder(binding, audioPlayerController, onBotMessageDoubleClick)
+                VoiceMessageViewHolder(binding, audioPlayerController, listener::onBotMessageDoubleClick, listener::onVoiceMessageLongClick)
             }
             VIEW_TYPE_MCP_APP -> {
                 val binding = ItemMessageMcpAppBinding.inflate(
@@ -207,7 +208,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                MCPAppMessageViewHolder(binding, onBotMessageDoubleClick)
+                MCPAppMessageViewHolder(binding, listener::onBotMessageDoubleClick)
             }
             VIEW_TYPE_FILE -> {
                 val binding = ItemMessageFileBinding.inflate(
@@ -215,7 +216,13 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                FileMessageViewHolder(binding, onFileClick, onFileLongPress)
+                FileMessageViewHolder(
+                    binding,
+                    listener::onFileClick,
+                    listener::onFileLongPress,
+                    listener::onSkillFileLongPress,
+                    listener::onFileMessageLongClick,
+                )
             }
             VIEW_TYPE_FILE_USER -> {
                 val binding = ItemMessageFileUserBinding.inflate(
@@ -223,7 +230,16 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                UserFileMessageViewHolder(binding, onFileClick, onFileLongPress)
+                UserFileMessageViewHolder(
+                    binding,
+                    listener::onFileClick,
+                    listener::onFileLongPress,
+                    listener::onSkillFileLongPress,
+                    listener::onFileMessageLongClick,
+                )
+            }
+            VIEW_TYPE_REVOKED -> {
+                RevokedMessageViewHolder.create(parent)
             }
             else -> {
                 val binding = ItemMessageBotBinding.inflate(
@@ -231,7 +247,7 @@ class ChatMessageAdapter(
                     parent,
                     false
                 )
-                BotMessageViewHolder(binding, onBotImageClick, onBotMessageDoubleClick, onQuoteMessage, onQuoteClick)
+                BotMessageViewHolder(binding, listener::onBotImageClick, listener::onImageResourcesClick, listener::onBotMessageDoubleClick, listener::onMessageLongClick, listener::onQuoteClick)
             }
         }
     }
@@ -247,9 +263,10 @@ class ChatMessageAdapter(
             is ImageGenLoadingViewHolder -> holder.bind(message)
             is VoiceCallMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath, botAvatarPath)
             is VoiceMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)  // TTS_AUDIO 和 TTS_AUDIO_LOADING
-            is MCPAppMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath, mcpAppsRenderer, mcpManager, onMCPAppReload, onMCPAppTtlRenew)
+            is MCPAppMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath, mcpAppsRenderer, mcpManager, listener::onMCPAppReload, listener::onMCPAppTtlRenew)
             is FileMessageViewHolder -> holder.bind(message, showTimestamp, botAvatarPath)
             is UserFileMessageViewHolder -> holder.bind(message, showTimestamp, userAvatarPath)
+            is RevokedMessageViewHolder -> holder.bind(message, showTimestamp)
         }
     }
 
@@ -278,6 +295,33 @@ class ChatMessageAdapter(
                         holder.hideExpiredOverlay()
                     }
                 }
+                PAYLOAD_CONTENT_CHANGED -> {
+                    // 流式文本内容增量更新：仅重渲染 Markdown，不重载头像/布局
+                    if (holder is BotMessageViewHolder) {
+                        holder.updateContent(message)
+                    }
+                }
+                PAYLOAD_AUDIO_CHANGED -> {
+                    // 音频状态变化：仅更新播放控件
+                    if (holder is VoiceMessageViewHolder) {
+                        holder.updateAudioState(message)
+                    }
+                }
+                PAYLOAD_TTL_CHANGED -> {
+                    // MCP App TTL 变化
+                    if (holder is MCPAppMessageViewHolder) {
+                        holder.updateExpiredState(message, mcpManager)
+                    }
+                }
+                PAYLOAD_REVOKED_CHANGED -> {
+                    // 撤回状态变化：需要重新绑定（因为布局完全不同）
+                    // 注意：撤回消息的 ViewHolder 类型不同，此处 payload 不会触发
+                    // 实际撤回会触发 notifyDataSetChanged 或 submitList
+                    when (holder) {
+                        is UserMessageViewHolder -> holder.updateRevokedState(message)
+                        is BotMessageViewHolder -> holder.updateRevokedState(message)
+                    }
+                }
             }
         }
     }
@@ -286,6 +330,7 @@ class ChatMessageAdapter(
         super.onViewRecycled(holder)
         when (holder) {
             is UserMessageViewHolder -> holder.unbind()
+            is BotMessageViewHolder -> holder.unbind()  // 清理头像/气泡监听器，避免复用串扰
             is TypingMessageViewHolder -> holder.unbind()
             is ImageGenLoadingViewHolder -> holder.unbind()
             is VoiceMessageViewHolder -> holder.unbind()  // TTS_AUDIO 和 TTS_AUDIO_LOADING

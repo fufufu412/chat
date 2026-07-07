@@ -35,7 +35,12 @@ data class ChatUiState(
     val botEmotionState: BotEmotionState = BotEmotionState.neutral(),  // Bot情绪状态
     val quotedMessage: QuotedMessage? = null,  // 引用的消息
     val isInitialLoading: Boolean = true,  // 首次加载状态，用于显示加载动画
-    val isVoiceInputMode: Boolean = false  // 是否处于语音输入模式
+    val isVoiceInputMode: Boolean = false,  // 是否处于语音输入模式
+    val modelId: String? = null,  // 当前模型 ID
+    val provider: String? = null,  // 当前 Provider
+    val contextWindow: Int = 0,  // 当前模型上下文窗口（token 数），0 = 未知
+    /** 当前请求的上下文占用 token 数（Planner promptTokens 峰值），用于显示上下文窗口占用率 */
+    val orchestratorTokensUsed: Int = 0
 )
 
 /**
@@ -119,12 +124,20 @@ data class ChatUiMessage(
     val mcpAppServerId: String? = null,  // MCP Server ID
     val mcpAppToolName: String? = null,  // MCP 服务名称（用于显示）
     val mcpAppTtlExpiresAt: Long = 0L,    // TTL 过期时间戳（类似 Redis TTL，点击重新加载时续期）
+    val mcpAppSessionId: String? = null,  // Claude Code sessionId（ClaudeCodeTool 专属，HTML 端用于轮询流式状态）
 
     // 文件消息信息
     val filePath: String? = null,
     val fileName: String? = null,
     val fileType: String? = null,
-    val fileSize: Long = 0L
+    val fileSize: Long = 0L,
+    /**
+     * 当文件来自 SkillGeneratorTool 的 createSkill/updateSkill 时携带 skill id，
+     * FileMessageViewHolder 据此把"长按"行为切到"打开 SkillManager"。
+     * 普通 createFile 时为 null，保持原有"分享"长按行为。
+     */
+    val skillId: String? = null,
+    val isRevoked: Boolean = false  // 是否已撤回
 )
 
 /**
@@ -147,8 +160,30 @@ sealed class ChatUiEvent {
         val files: List<AttachedFile>,
         val imageUris: List<String> = emptyList()
     ) : ChatUiEvent()
-    data class SendVoice(val audioData: ByteArray) : ChatUiEvent()
+    data class SendVoice(val audioData: ByteArray) : ChatUiEvent() {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+
+            other as SendVoice
+
+            if (!audioData.contentEquals(other.audioData)) return false
+
+            return true
+        }
+
+        override fun hashCode(): Int {
+            return audioData.contentHashCode()
+        }
+    }
+
     data class SendImage(val imageUri: String) : ChatUiEvent()
+    data class SendEmoji(
+        val stickerName: String,
+        val stickerDescription: String,
+        val emotionTags: List<String>,
+        val imageUri: String
+    ) : ChatUiEvent()
     data object StartRecording : ChatUiEvent()
     data object StopRecording : ChatUiEvent()
     data object CancelRecording : ChatUiEvent()
@@ -158,6 +193,7 @@ sealed class ChatUiEvent {
     data object Retry : ChatUiEvent()
     data object DismissError : ChatUiEvent()
     data object RefreshRole : ChatUiEvent()
+    data object RefreshModelInfo : ChatUiEvent()  // 刷新当前模型上下文窗口信息
     data class ToggleTool(val toolId: String) : ChatUiEvent()
     data object ToggleToolsPanel : ChatUiEvent()
     data object RefreshTools : ChatUiEvent()
@@ -170,4 +206,6 @@ sealed class ChatUiEvent {
     data class UpdateInputText(val text: String) : ChatUiEvent()  // 更新输入框文本
     data object SaveDraft : ChatUiEvent()  // 保存草稿
     data object StopGeneration : ChatUiEvent()  // 停止 Agent 生成
+    data class RevokeMessage(val messageId: String) : ChatUiEvent()  // 撤回消息
+    data class DeleteMessage(val messageId: String) : ChatUiEvent()  // 删除消息
 }

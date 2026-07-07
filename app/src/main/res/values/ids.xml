@@ -4,4 +4,12 @@
     <item type="id" name="fullscreen_webview_container" />
     <!-- MCP App 悬浮窗 WebView 容器 ID -->
     <item type="id" name="floating_webview_container" />
+    <!-- 终端悬浮窗内容容器 ID -->
+    <item type="id" name="terminal_floating_content" />
+    <!-- 分屏容器 ID -->
+    <item type="id" name="split_view_container" />
+    <!-- 分屏面板 WebView 容器 ID -->
+    <item type="id" name="split_pane_webview_container" />
+    <!-- 折叠按钮状态 tag（避免子 view 持有可变字段） -->
+    <item type="id" name="tag_collapse_state" />
 </resources>

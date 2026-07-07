@@ -10,9 +10,9 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.example.chat.R
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.floating.model.FloatingChatUiState
 import com.example.chat.ui.floating.animation.FloatingChatAnimations
 import com.example.chat.core.media.MediaManager
@@ -40,7 +40,8 @@ class VoiceInputManager(
         private const val TAG = "VoiceInputManager"
     }
 
-    // 录音状态
+    // 录音状态（可能在协程中读写，需要 volatile 保证可见性）
+    @Volatile
     private var isRecording = false
 
     // 语音输入模式
@@ -140,7 +141,7 @@ class VoiceInputManager(
         // 检查录音权限
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(context, "需要麦克风权限", Toast.LENGTH_SHORT).show()
+            ToastTop.show(context, "需要麦克风权限")
             return
         }
 
@@ -155,7 +156,7 @@ class VoiceInputManager(
         }
 
         // 启动录音动画
-        FloatingChatAnimations.startRecordingAnimation(getFloatingView()!!)
+        getFloatingView()?.let { FloatingChatAnimations.startRecordingAnimation(it) }
 
         scope.launch {
             val result = mediaManager.startRecording()
@@ -163,7 +164,7 @@ class VoiceInputManager(
                 Log.e(TAG, "录音启动失败", result.exceptionOrNull())
                 _state.update { it.copy(error = result.exceptionOrNull()?.message ?: "录音启动失败") }
                 isRecording = false
-                FloatingChatAnimations.stopRecordingAnimation(getFloatingView()!!)
+                getFloatingView()?.let { FloatingChatAnimations.stopRecordingAnimation(it) }
                 withContext(Dispatchers.Main) {
                     getFloatingView()?.let { view ->
                         view.findViewById<TextView>(R.id.textVoiceHint)?.visibility = View.VISIBLE

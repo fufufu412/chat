@@ -77,24 +77,7 @@
                         tools:text="news_query" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/textSkillDescription"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp"
-                    tools:text="新闻查询：提供最新、体育、科技、娱乐、健康、财经新闻" />
-
-                <TextView
-                    android:id="@+id/textKeywords"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp"
-                    tools:text="新闻 · 资讯 · 头条" />
-            </LinearLayout>
+                </LinearLayout>
 
             <TextView
                 android:layout_width="wrap_content"

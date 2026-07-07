@@ -1,0 +1,19 @@
+{
+  "id": "agent_current_environment",
+  "name": "Agent 当前环境",
+  "description": "ReAct 循环的当前环境层：时间 / 位置 / 无障碍服务状态。可在 Nacos 热更",
+  "category": "AGENT",
+  "version": "1.0.0",
+  "template": "时间：{{currentTime}} {{currentWeekday}}{{#hasLocation}}\n位置：{{locationAddress}}{{/hasLocation}}\n{{#a11yEnabled}}无障碍服务：已启用。设备操控优先使用 getUITree 获取 UI 元素与坐标。{{/a11yEnabled}}{{^a11yEnabled}}无障碍服务：未启用。设备操控请使用 captureScreen + analyzeImage 视觉路径。{{/a11yEnabled}}",
+  "variables": [
+    {"name": "currentTime", "type": "STRING", "required": true, "description": "当前时间（yyyy年MM月dd日 HH:mm）"},
+    {"name": "currentWeekday", "type": "STRING", "required": true, "description": "当前星期"},
+    {"name": "hasLocation", "type": "BOOLEAN", "required": true, "defaultValue": false, "description": "是否拿到位置信息"},
+    {"name": "locationAddress", "type": "STRING", "required": false, "defaultValue": "", "description": "位置地址或城市"},
+    {"name": "a11yEnabled", "type": "BOOLEAN", "required": true, "defaultValue": false, "description": "无障碍服务是否启用"}
+  ],
+  "metadata": {
+    "author": "system",
+    "tags": ["agent", "environment", "react"]
+  }
+}

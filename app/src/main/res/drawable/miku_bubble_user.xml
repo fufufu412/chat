@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- User message bubble - simple rounded rectangle -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="#B5C4A5"/>
+    <stroke android:width="0.5dp" android:color="#9CAF88" />
     <corners android:radius="16dp"/>
 </shape>

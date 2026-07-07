@@ -22,6 +22,9 @@ interface MCPTransport {
     fun startSSEStream(handler: (String) -> Unit)
     fun stopSSEStream()
     fun getSessionId(): String?
+    // FIX-1: transport 需要能感知协商后的版本，动态更新请求头
+    fun updateProtocolVersion(version: String)
+    fun getProtocolVersion(): String
     fun close()
 }
 
@@ -39,17 +42,23 @@ fun Int.toMCPErrorCode(): Int = when (this) {
 }
 
 /**
- * Streamable HTTP Transport implementation (MCP spec 2025-11-25)
+ * Streamable HTTP Transport implementation
+ * 兼容 MCP spec 2025-03-26 及 2025-11-25 草案
+ *
+ * 主要修复：
+ * FIX-1  请求头统一使用 "MCP-Session-Id"（全大写），与规范一致
+ * FIX-1  支持运行时更新 protocolVersion（协商结果写回后生效）
+ * FIX-3  close() 发送 DELETE session 请求优雅终止（2025-11-25）
  */
 class StreamableHTTPTransport(
     private val baseUrl: String,
-    private val protocolVersion: String = "2025-03-26",
+    private var protocolVersion: String = "2025-03-26",
     private val authToken: String? = null
 ) : MCPTransport {
 
     private val client = HttpClient(OkHttp) {
         install(HttpTimeout) {
-            requestTimeoutMillis = 60_000  // 60s for regular requests
+            requestTimeoutMillis = 60_000
             connectTimeoutMillis = 30_000
             socketTimeoutMillis = 60_000
         }
@@ -58,7 +67,6 @@ class StreamableHTTPTransport(
     private var sessionId: String? = null
     private var sseJob: Job? = null
 
-    // T-03: 使用受控的 CoroutineScope，在 close() 中取消
     private val transportScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val _serverMessages = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
@@ -78,7 +86,8 @@ class StreamableHTTPTransport(
             contentType(ContentType.Application.Json)
             header(HttpHeaders.Accept, "text/event-stream, application/json")
             header("MCP-Protocol-Version", protocolVersion)
-            sessionId?.let { header("Mcp-Session-Id", it) }
+            // FIX-1: 统一使用规范要求的 "MCP-Session-Id" 头名称（全大写前缀）
+            sessionId?.let { header("MCP-Session-Id", it) }
             addAuthHeader(this)
             setBody(json)
         }
@@ -91,18 +100,17 @@ class StreamableHTTPTransport(
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Accept, "text/event-stream, application/json")
                 header("MCP-Protocol-Version", protocolVersion)
-                sessionId?.let { header("Mcp-Session-Id", it) }
+                // FIX-1: 同上
+                sessionId?.let { header("MCP-Session-Id", it) }
                 addAuthHeader(this)
                 setBody(json)
             }
-            // Accept 200, 202, 204
             response.status.value in 200..299 || response.status == HttpStatusCode.NoContent
         } catch (e: Exception) {
             false
         }
     }
 
-    // T-08: ping 使用有效 UUID 作为 id，符合 JSON-RPC 规范
     override suspend fun ping(): Boolean {
         return try {
             val response = client.post {
@@ -110,7 +118,8 @@ class StreamableHTTPTransport(
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Accept, "application/json")
                 header("MCP-Protocol-Version", protocolVersion)
-                sessionId?.let { header("Mcp-Session-Id", it) }
+                // FIX-1: 同上
+                sessionId?.let { header("MCP-Session-Id", it) }
                 addAuthHeader(this)
                 setBody("""{"jsonrpc":"2.0","id":"${java.util.UUID.randomUUID()}","method":"ping","params":null}""")
             }
@@ -124,18 +133,17 @@ class StreamableHTTPTransport(
         if (sessionId == null) return
 
         stopSSEStream()
-        // T-03: 使用受控的 transportScope
         sseJob = transportScope.launch {
             try {
                 val response = client.get {
                     url(baseUrl)
                     header(HttpHeaders.Accept, "text/event-stream, application/json")
                     header("MCP-Protocol-Version", protocolVersion)
-                    header("Mcp-Session-Id", sessionId!!)
+                    // FIX-1: 同上
+                    header("MCP-Session-Id", sessionId!!)
                     addAuthHeader(this)
                 }
 
-                // Read SSE stream line by line
                 response.bodyAsChannel().let { channel ->
                     val dataBuilder = StringBuilder()
 
@@ -144,12 +152,12 @@ class StreamableHTTPTransport(
 
                         when {
                             line.startsWith("data:") -> {
-                                // Append data content (after "data:")
                                 val dataContent = line.substringAfter("data:").trim()
+                                // FIX-4: 多行 data: 之间补换行，避免拼出非法 JSON
+                                if (dataBuilder.isNotEmpty()) dataBuilder.append("\n")
                                 dataBuilder.append(dataContent)
                             }
                             line.isEmpty() -> {
-                                // Empty line = end of event
                                 if (dataBuilder.isNotEmpty()) {
                                     val data = dataBuilder.toString()
                                     handler(data)
@@ -158,7 +166,7 @@ class StreamableHTTPTransport(
                                 }
                             }
                             line.startsWith("event:") || line.startsWith("id:") -> {
-                                // Ignore event type and id lines
+                                // 忽略事件类型和 id 行
                             }
                         }
                     }
@@ -178,10 +186,37 @@ class StreamableHTTPTransport(
         sessionId = id
     }
 
+    // FIX-1: 支持协商后动态更新协议版本
+    override fun updateProtocolVersion(version: String) {
+        protocolVersion = version
+    }
+
+    override fun getProtocolVersion(): String = protocolVersion
+
     override fun getSessionId(): String? = sessionId
+
+    // FIX-3: 优雅关闭：向服务端发送 DELETE session 通知（2025-11-25 规范）
+    // FIX-4: DELETE 必须在 transportScope.cancel() 和 client.close() 之前完成，
+    //        否则协程被取消/客户端被关闭导致 DELETE 永远无法发出，
+    //        远端 session 泄露，子进程累积导致 MCP 代理卡死
     override fun close() {
+        val sid = sessionId
+        if (sid != null) {
+            runBlocking {
+                withTimeoutOrNull(3000) {
+                    try {
+                        client.delete {
+                            url(baseUrl)
+                            header("MCP-Protocol-Version", protocolVersion)
+                            header("MCP-Session-Id", sid)
+                            addAuthHeader(this)
+                        }
+                    } catch (_: Exception) { /* 优雅关闭失败不影响本地清理 */ }
+                }
+            }
+        }
         stopSSEStream()
-        transportScope.cancel()  // T-03: 取消 scope
+        transportScope.cancel()
         sessionId = null
         client.close()
     }
@@ -193,16 +228,20 @@ class StreamableHTTPTransport(
  * Flow:
  * 1. GET baseUrl -> SSE stream with endpoint in data
  * 2. POST to the endpoint from step 1
+ *
+ * 主要修复：
+ * FIX-1  支持运行时更新 protocolVersion
+ * FIX-4  多行 data: 拼接补换行符
  */
 class LegacySSETransport(
     private val baseUrl: String,
-    private val protocolVersion: String = "2024-11-05",
+    private var protocolVersion: String = "2024-11-05",
     private val authToken: String? = null
 ) : MCPTransport {
 
     companion object {
         private const val TAG = "LegacySSETransport"
-        private const val READ_TIMEOUT_MS = 30_000L  // 30s read timeout
+        private const val READ_TIMEOUT_MS = 30_000L
     }
 
     private val client = HttpClient(OkHttp) {
@@ -213,24 +252,19 @@ class LegacySSETransport(
         }
     }
 
-    // Base URL without path (e.g., "https://mcp.amap.com")
     private val baseOrigin: String
-    // SSE path with query (e.g., "/sse?key=xxx")
     private val ssePath: String
-    // Message endpoint received from SSE (e.g., "/mcp/message?sessionId=xxx")
     private var messageEndpoint: String? = null
     private var sessionId: String? = null
 
     private var sseJob: Job? = null
 
-    // T-03: 使用受控的 CoroutineScope
     private val transportScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val _serverMessages = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 64)
     override val serverMessages: SharedFlow<String> = _serverMessages.asSharedFlow()
 
     init {
-        // Parse baseUrl to extract origin and SSE path
         val url = java.net.URL(baseUrl)
         baseOrigin = "${url.protocol}://${url.host}${if (url.port != -1 && url.port != 80 && url.port != 443) ":${url.port}" else ""}"
         ssePath = url.path + (if (url.query != null) "?${url.query}" else "")
@@ -244,20 +278,15 @@ class LegacySSETransport(
         }
     }
 
-    /**
-     * Start SSE stream FIRST to get the message endpoint
-     * Returns when endpoint is received or timeout
-     */
     override fun startSSEStream(handler: (String) -> Unit) {
         stopSSEStream()
-        // T-03: 使用受控的 transportScope
         sseJob = transportScope.launch {
             try {
                 val response = client.get {
                     url(baseUrl)
                     header(HttpHeaders.Accept, ContentType.Text.EventStream.toString())
                     header("MCP-Protocol-Version", protocolVersion)
-                    addAuthHeader(this)  // SSE 长连接也需要鉴权
+                    addAuthHeader(this)
                 }
 
                 response.bodyAsChannel().let { channel ->
@@ -266,11 +295,9 @@ class LegacySSETransport(
                     var inEvent = false
 
                     while (!channel.isClosedForRead) {
-                        // T-04: 使用 withTimeout 包装阻塞读取，确保超时能触发
                         val line = try {
                             withTimeout(READ_TIMEOUT_MS) { channel.readUTF8Line() }
                         } catch (e: TimeoutCancellationException) {
-                            // 读超时，退出循环
                             break
                         } catch (e: Exception) {
                             null
@@ -288,10 +315,11 @@ class LegacySSETransport(
                             }
                             line.startsWith("data:") -> {
                                 val dataContent = line.substringAfter("data:").trim()
+                                // FIX-4: 多行 data: 之间补换行符
+                                if (currentEventData.isNotEmpty()) currentEventData.append("\n")
                                 currentEventData.append(dataContent)
                             }
                             line.isEmpty() -> {
-                                // Empty line = end of event
                                 if (inEvent && currentEventData.isNotEmpty()) {
                                     parseSSELine(currentEventName, currentEventData.toString(), handler)
                                 }
@@ -300,7 +328,7 @@ class LegacySSETransport(
                                 inEvent = false
                             }
                             else -> {
-                                // Multi-line data continuation (starts with space/tab)
+                                // 多行 data 续行（以空格或 tab 开头）
                                 if (line.startsWith(" ") || line.startsWith("\t")) {
                                     currentEventData.append(line.substring(1))
                                 }
@@ -308,7 +336,6 @@ class LegacySSETransport(
                         }
                     }
 
-                    // Process any remaining data at end of stream
                     if (inEvent && currentEventData.isNotEmpty()) {
                         parseSSELine(currentEventName, currentEventData.toString(), handler)
                     }
@@ -330,22 +357,14 @@ class LegacySSETransport(
         return true
     }
 
-    // T-05: 已删除 parseSSEData 死代码，startSSEStream 只使用 parseSSELine
-
-    /**
-     * Parse a single SSE event (already separated by newlines)
-     * T-07: 使用 Uri.parse 正确提取 sessionId
-     */
     private fun parseSSELine(eventName: String, data: String, handler: (String) -> Unit) {
         when (eventName) {
             "endpoint" -> {
                 messageEndpoint = data.trim()
-                // T-07: 使用 Uri.parse 正确提取 sessionId，处理多参数 URL
                 sessionId = try {
                     val uri = "https://placeholder$data".toUri()
                     uri.getQueryParameter("sessionId")
                 } catch (e: Exception) {
-                    // Fallback: 使用字符串截取
                     data.substringAfter("sessionId=").takeIf { it != data }?.substringBefore("&")
                 }
             }
@@ -359,7 +378,8 @@ class LegacySSETransport(
     }
 
     private fun buildMessageUrl(): String {
-        val endpoint = messageEndpoint ?: throw IllegalStateException("Message endpoint not received yet. Call startSSEStream() and waitForEndpoint() first.")
+        val endpoint = messageEndpoint
+            ?: throw IllegalStateException("Message endpoint not received yet.")
         return baseOrigin + endpoint
     }
 
@@ -384,14 +404,12 @@ class LegacySSETransport(
                 addAuthHeader(this)
                 setBody(json)
             }
-            // Accept 200, 202, 204
             response.status.value in 200..299 || response.status == HttpStatusCode.NoContent
         } catch (e: Exception) {
             false
         }
     }
 
-    // T-08: ping 使用有效 UUID 作为 id，符合 JSON-RPC 规范
     override suspend fun ping(): Boolean {
         return try {
             val response = client.post {
@@ -408,6 +426,13 @@ class LegacySSETransport(
         }
     }
 
+    // FIX-1: 支持协商后动态更新协议版本
+    override fun updateProtocolVersion(version: String) {
+        protocolVersion = version
+    }
+
+    override fun getProtocolVersion(): String = protocolVersion
+
     override fun stopSSEStream() {
         sseJob?.cancel()
         sseJob = null
@@ -415,9 +440,10 @@ class LegacySSETransport(
 
     override fun getSessionId(): String? = sessionId
 
+    // Legacy SSE 没有独立的 session DELETE 端点，直接关闭即可
     override fun close() {
         stopSSEStream()
-        transportScope.cancel()  // T-03: 取消 scope
+        transportScope.cancel()
         messageEndpoint = null
         sessionId = null
         client.close()

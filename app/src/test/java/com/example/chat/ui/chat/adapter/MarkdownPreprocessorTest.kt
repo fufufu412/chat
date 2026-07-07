@@ -18,6 +18,10 @@ class MarkdownPreprocessorTest {
 
     @Test
     fun `normalizeNewlines 应折叠多余空行`() {
+        // 现行规范（见 MarkdownPreprocessor.EXCESS_NEWLINES 的注释）：
+        // 3+ 连续换行折叠为「一个空行」（\n\n），而不是合并为单个 \n。
+        // 原因：表格 / 列表 / 代码块前后必须保留 blank line 才能被 Markwon 正确解析；
+        //       折叠成单个 \n 会让结构化块塌成段落（注释明确禁止）。
         val input = "第一行。\n\n\n\n第二行。"
         val output = MarkdownPreprocessor.normalizeNewlines(input)
         assertEquals("第一行。\n\n第二行。", output)
@@ -27,6 +31,7 @@ class MarkdownPreprocessorTest {
     fun `normalizeNewlines 应清空纯空白行`() {
         // 用 2 空格行(仍属"纯空白"垃圾行)而不用 4 空格/tab,
         // 因为 4 空格或 tab 行已被升级为 INDENT_CODE 占位保护,不应清空
+        // 折叠后：清空 2 个空白行 → 剩 4 个连续 \n → 折叠为 \n\n（一个空行）
         val input = "第一行。\n  \n  \n第二行。"
         val output = MarkdownPreprocessor.normalizeNewlines(input)
         assertEquals("第一行。\n\n第二行。", output)

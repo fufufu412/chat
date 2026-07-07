@@ -7,11 +7,10 @@
           <value>
             <TabSessionState>
               <option name="provider" value="claude" />
-              <option name="sessionId" value="91a6843d-1d6e-4415-95ee-2d90aa1810f1" />
-              <option name="cwd" value="$PROJECT_DIR$" />
-              <option name="model" value="claude-sonnet-4-6[1m]" />
+              <option name="sessionId" value="ec4ce57f-c4f6-4b4b-8203-4935cd5c2e81" />
+              <option name="cwd" value="D:\APP\chat" />
+              <option name="model" value="claude-sonnet-4-6" />
               <option name="permissionMode" value="acceptEdits" />
-              <option name="reasoningEffort" value="high" />
             </TabSessionState>
           </value>
         </entry>

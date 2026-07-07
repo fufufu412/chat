@@ -2,6 +2,7 @@ package com.example.chat.core.chat
 
 import android.util.Log
 import com.example.chat.core.emotion.analyzer.EmotionAnalyzer
+import com.example.chat.core.emotion.analyzer.LLMBotEmotionAnalyzer
 import com.example.chat.core.emotion.behavior.BehaviorParams
 import com.example.chat.core.emotion.behavior.BehaviorStateMachine
 import com.example.chat.core.emotion.manager.BotEmotionHistory
@@ -17,6 +18,15 @@ import com.example.chat.core.memory.SlidingWindowMemory
 import com.example.chat.core.personality.PersonalityParser
 import com.example.chat.core.role.RoleManager
 import com.example.chat.infra.storage.PreferencesStorage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,6 +46,7 @@ import javax.inject.Singleton
 @Singleton
 class MessagePreprocessor @Inject constructor(
     private val emotionAnalyzer: EmotionAnalyzer,
+    private val llmBotEmotionAnalyzer: LLMBotEmotionAnalyzer,
     private val userEmotionHistory: UserEmotionHistory,
     private val botEmotionManager: BotEmotionManager,
     private val behaviorStateMachine: BehaviorStateMachine,
@@ -47,7 +58,24 @@ class MessagePreprocessor @Inject constructor(
 ) {
     companion object {
         private const val TAG = "MessagePreprocessor"
+
+        /** 异步预处理总超时（防御式兜底，单步超时由各 analyzer 自行控制） */
+        private const val PREPROCESS_TOTAL_TIMEOUT_MS = 20_000L
     }
+
+    /**
+     * 异步预处理作用域。
+     *
+     * - SupervisorJob：单个 preprocess 失败不会取消其他并行任务
+     * - Dispatchers.Default：CPU 密集（JSON 解析、状态合并）
+     * - 进程级单例，与 MessagePreprocessor 生命周期一致
+     *
+     * 设计动机：preprocess 内部含 2 次 LLM 调用 + KG 写入，与主 Agent 并行启动可显著
+     * 降低用户感知延迟；MemGPT "后台脑分区" 的工程化落地。
+     */
+    private val preprocessScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineName("preprocess-async")
+    )
 
     data class PreprocessResult(
         val userEmotionState: UserEmotionState? = null,
@@ -58,6 +86,51 @@ class MessagePreprocessor @Inject constructor(
         val enhancedContext: ConversationContext? = null,
         val crisisDetected: Boolean = false
     )
+
+    /**
+     * 异步触发预处理，与主 Agent 完全并行启动。
+     *
+     * 立即返回 Deferred，不阻塞调用方。调用方可在需要 PreprocessResult 时通过
+     * [awaitOrEmpty] 短超时 await；拿不到结果就用空 PreprocessResult，不影响主流程。
+     *
+     * @return Deferred<PreprocessResult>，完成时表示抽取流程结束（成功或失败都算完成）
+     */
+    fun preprocessAsync(
+        sessionId: String,
+        userMessage: Message
+    ): Deferred<PreprocessResult> = preprocessScope.async {
+        try {
+            withTimeoutOrNull(PREPROCESS_TOTAL_TIMEOUT_MS) {
+                preprocess(sessionId, userMessage)
+            } ?: run {
+                Log.w(TAG, "preprocess total timeout after ${PREPROCESS_TOTAL_TIMEOUT_MS}ms")
+                PreprocessResult()
+            }
+        } catch (e: CancellationException) {
+            // 结构化并发：取消必须透传（避免父协程无法感知取消）
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "preprocess failed, returning empty result", e)
+            PreprocessResult()
+        }
+    }
+
+    /**
+     * 短超时等待 Deferred，失败/超时统一返回空 PreprocessResult。
+     *
+     * @param timeoutMs 默认 3s：给"情感注入"留下最后机会窗口，又不至于拖累主链路
+     */
+    suspend fun awaitOrEmpty(
+        deferred: Deferred<PreprocessResult>,
+        timeoutMs: Long = 3_000L
+    ): PreprocessResult = try {
+        withTimeoutOrNull(timeoutMs) { deferred.await() } ?: PreprocessResult()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "preprocess await failed: ${e.message}")
+        PreprocessResult()
+    }
 
     /**
      * 预处理用户消息
@@ -101,9 +174,41 @@ class MessagePreprocessor @Inject constructor(
             }
         }
 
-        // 3. 更新 Bot 情绪状态
+        // 2.5 LLM分析Bot情绪反应（在用户情感分析之后执行）
+        // 先分析用户情感，再把用户情感结果作为输入推断Bot应该产生什么情绪变化
+        val botEmotionAnalysis = try {
+            if (userEmotionState != null) {
+                val botCurrentState = botEmotionManager.getCurrentState()
+                val personality = behaviorStateMachine.getPersonality()
+                val botEmotionBrief = try {
+                    botEmotionManager.getEmotionHistory().generateBriefStatus(isEmotionRecovered = false)
+                } catch (_: Exception) { null }
+
+                llmBotEmotionAnalyzer.analyze(
+                    userMessage = userMessage.content,
+                    userEmotion = userEmotionState,
+                    botCurrentState = botCurrentState,
+                    personality = personality,
+                    recentContext = recentContext,
+                    botEmotionBrief = botEmotionBrief
+                ).also {
+                    Log.d(TAG, "Bot emotion LLM analysis: reason=${it?.reason}, confidence=${it?.confidence}")
+                }
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Bot emotion LLM analysis failed", e)
+            null
+        }
+
+        // 3. 更新 Bot 情绪状态（传入性格调节参数和LLM分析结果）
         try {
-            botEmotionManager.updateOnUserMessage(userMessage.content, userEmotionState)
+            val personality = behaviorStateMachine.getPersonality()
+            botEmotionManager.updateOnUserMessage(
+                userMessage.content, userEmotionState, personality,
+                llmAnalysis = botEmotionAnalysis
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Bot emotion update failed", e)
         }
@@ -221,6 +326,9 @@ class MessagePreprocessor @Inject constructor(
     /**
      * 从短期记忆中构建最近对话上下文，供情感分析使用。
      * 取最近4条消息（不含当前消息），让 LLM 能结合对话走向判断情感。
+     *
+     * 同时拼接用户/机器人的历史情感记录，让 LLM 能识别情感变化趋势
+     * （如用户从开心→沮丧，或机器人的持续负面情绪未被安抚）。
      */
     private fun buildRecentContextForEmotion(sessionId: String): String? {
         if (sessionId.isEmpty()) return null
@@ -229,15 +337,47 @@ class MessagePreprocessor @Inject constructor(
         val history = if (recentMessages.size > 1) {
             recentMessages.dropLast(1).takeLast(4)
         } else {
-            return null
+            emptyList()
         }
-        if (history.isEmpty()) return null
+
+        // 拼接用户历史情感（最近5条）
+        val userEmotionTrend = userEmotionHistory.getRecentHistory(5).joinToString("；") { snapshot ->
+            val causeSuffix = snapshot.cause?.takeIf { it.cause.isNotBlank() }?.let { "（${it.cause}）" } ?: ""
+            "${snapshot.emotionType.name}(${String.format("%.2f", snapshot.intensity)})$causeSuffix"
+        }
+
+        // 拼接角色历史情感记忆（最近负面事件摘要）
+        val botEmotionBrief = try {
+            botEmotionManager.getEmotionHistory().generateBriefStatus(isEmotionRecovered = false)
+        } catch (e: Exception) {
+            ""
+        }
+
+        val hasDialog = history.isNotEmpty()
+        val hasUserEmotion = userEmotionTrend.isNotBlank()
+        val hasBotEmotion = botEmotionBrief.isNotBlank()
+
+        if (!hasDialog && !hasUserEmotion && !hasBotEmotion) return null
 
         return buildString {
-            appendLine("最近对话记录：")
-            for (msg in history) {
-                val role = if (msg.sender == Sender.USER) "用户" else "助手"
-                appendLine("$role: ${msg.content.take(150)}")
+            if (hasDialog) {
+                appendLine("【最近对话记录】")
+                for (msg in history) {
+                    val role = if (msg.sender == Sender.USER) "用户" else "助手"
+                    appendLine("$role: ${msg.content.take(150)}")
+                }
+                appendLine()
+            }
+            if (hasUserEmotion) {
+                appendLine("【用户历史情感（按时间从早到晚）】")
+                appendLine(userEmotionTrend)
+                appendLine("请结合历史情感判断当前消息的情感走向：是升温、降温、波动还是延续。")
+                appendLine()
+            }
+            if (hasBotEmotion) {
+                appendLine("【角色当前情绪记忆】")
+                appendLine(botEmotionBrief)
+                appendLine()
             }
         }.trimEnd()
     }

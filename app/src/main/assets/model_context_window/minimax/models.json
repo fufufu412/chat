@@ -1,0 +1,16 @@
+{
+  "MiniMax-M1": 1000000,
+  "MiniMax-M1-40k": 40960,
+  "MiniMax-M1-80k": 81920,
+  "MiniMax-M2": 128000,
+  "MiniMax-M2.1": 128000,
+  "MiniMax-M2.5": 128000,
+  "MiniMax-M2.5-search": 128000,
+  "MiniMax-M2.7": 128000,
+  "MiniMax-M3": 1000000,
+  "MiniMax-Text-01": 4000000,
+  "MiniMax-VL-01": 4000000,
+  "abab6.5": 200000,
+  "abab6.5s": 200000,
+  "abab7": 131072
+}

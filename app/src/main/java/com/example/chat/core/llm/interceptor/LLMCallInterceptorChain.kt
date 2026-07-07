@@ -66,7 +66,9 @@ class LLMCallInterceptorChain {
                 durationMs = System.currentTimeMillis() - request.startTimeMs,
                 success = true,
                 rawResponseBody = result.rawResponseBody,
-                statusCode = 200
+                statusCode = 200,
+                cachedTokens = result.cachedTokens,
+                cacheCreatedTokens = result.cacheCreatedTokens
             )
         } else {
             null

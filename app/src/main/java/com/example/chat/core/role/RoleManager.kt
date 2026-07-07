@@ -37,7 +37,14 @@ enum class SpeakingStyle {
     FORMAL,
     CASUAL,
     FRIENDLY,
-    PROFESSIONAL
+    PROFESSIONAL;
+
+    fun toDescription(): String = when (this) {
+        FORMAL -> "说话正式、规范"
+        CASUAL -> "说话随意、自然"
+        FRIENDLY -> "说话亲切、温暖"
+        PROFESSIONAL -> "说话专业、稳重"
+    }
 }
 
 /**
@@ -78,8 +85,16 @@ data class ModelConfig(
     val apiKey: String?,
     val baseUrl: String,
     val maxTokens: Int = 4000,
-    val temperature: Float = 0.7f
+    val temperature: Float = 0.7f,
+    /** 上下文窗口 token 数（0 = 自动从 ModelContextWindowMap 查找） */
+    val contextWindow: Int = 0
 ) {
+    /** 获取实际上下文窗口大小：显式设置 > 映射表查找 */
+    fun resolveContextWindow(): Int {
+        if (contextWindow > 0) return contextWindow
+        return ModelContextWindowMap.getContextWindow(modelId, provider)
+    }
+
     companion object {
         /**
          * Default configurations for each provider
@@ -91,11 +106,11 @@ data class ModelConfig(
 
             // Doubao (ByteDance Volcano Engine / Ark)
             const val DOUBAO_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
-            const val DOUBAO_DEFAULT_MODEL = "doubao-pro-32k"
+            const val DOUBAO_DEFAULT_MODEL = "doubao-1.5-pro-32k"
 
             // Qwen (Alibaba Cloud)
             const val QWEN_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-            const val QWEN_DEFAULT_MODEL = "qwen-turbo"
+            const val QWEN_DEFAULT_MODEL = "qwen-plus"
 
             // DeepSeek
             const val DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1"
@@ -104,6 +119,38 @@ data class ModelConfig(
             // Anthropic
             const val ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1"
             const val ANTHROPIC_DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
+
+            // Zhipu 智谱
+            const val ZHIPU_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
+            const val ZHIPU_DEFAULT_MODEL = "glm-4-flash"
+
+            // MiniMax
+            const val MINIMAX_BASE_URL = "https://api.minimax.chat/v1"
+            const val MINIMAX_DEFAULT_MODEL = "abab7"
+
+            // Moonshot / Kimi
+            const val MOONSHOT_BASE_URL = "https://api.moonshot.cn/v1"
+            const val MOONSHOT_DEFAULT_MODEL = "moonshot-v1-32k"
+
+            // Yi 零一万物
+            const val YI_BASE_URL = "https://api.lingyiwanwu.com/v1"
+            const val YI_DEFAULT_MODEL = "yi-lightning"
+
+            // Baichuan 百川
+            const val BAICHUAN_BASE_URL = "https://api.baichuan-ai.com/v1"
+            const val BAICHUAN_DEFAULT_MODEL = "baichuan4"
+
+            // StepFun 阶跃星辰
+            const val STEPFUN_BASE_URL = "https://api.stepfun.com/v1"
+            const val STEPFUN_DEFAULT_MODEL = "step-2-mini"
+
+            // Xiaomi 小米
+            const val XIAOMI_BASE_URL = "https://api.xiaomimimo.com/v1"
+            const val XIAOMI_DEFAULT_MODEL = "mimo-v2-flash"
+
+            // SiliconFlow 硅基流动
+            const val SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
+            const val SILICONFLOW_DEFAULT_MODEL = "Pro/deepseek-ai/DeepSeek-V3"
 
             const val LOCAL_BASE_URL = "http://localhost:11434/v1"
             const val LOCAL_DEFAULT_MODEL = "llama3"
@@ -143,6 +190,54 @@ data class ModelConfig(
                     provider = "anthropic",
                     apiKey = apiKey,
                     baseUrl = baseUrl ?: Defaults.ANTHROPIC_BASE_URL
+                )
+                "zhipu", "glm" -> ModelConfig(
+                    modelId = modelId ?: Defaults.ZHIPU_DEFAULT_MODEL,
+                    provider = "zhipu",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.ZHIPU_BASE_URL
+                )
+                "minimax" -> ModelConfig(
+                    modelId = modelId ?: Defaults.MINIMAX_DEFAULT_MODEL,
+                    provider = "minimax",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.MINIMAX_BASE_URL
+                )
+                "moonshot", "kimi" -> ModelConfig(
+                    modelId = modelId ?: Defaults.MOONSHOT_DEFAULT_MODEL,
+                    provider = "moonshot",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.MOONSHOT_BASE_URL
+                )
+                "yi", "lingyiwanwu" -> ModelConfig(
+                    modelId = modelId ?: Defaults.YI_DEFAULT_MODEL,
+                    provider = "yi",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.YI_BASE_URL
+                )
+                "baichuan" -> ModelConfig(
+                    modelId = modelId ?: Defaults.BAICHUAN_DEFAULT_MODEL,
+                    provider = "baichuan",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.BAICHUAN_BASE_URL
+                )
+                "stepfun", "step" -> ModelConfig(
+                    modelId = modelId ?: Defaults.STEPFUN_DEFAULT_MODEL,
+                    provider = "stepfun",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.STEPFUN_BASE_URL
+                )
+                "xiaomi", "mimo" -> ModelConfig(
+                    modelId = modelId ?: Defaults.XIAOMI_DEFAULT_MODEL,
+                    provider = "xiaomi",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.XIAOMI_BASE_URL
+                )
+                "siliconflow", "sf" -> ModelConfig(
+                    modelId = modelId ?: Defaults.SILICONFLOW_DEFAULT_MODEL,
+                    provider = "siliconflow",
+                    apiKey = apiKey,
+                    baseUrl = baseUrl ?: Defaults.SILICONFLOW_BASE_URL
                 )
                 "local" -> ModelConfig(
                     modelId = modelId ?: Defaults.LOCAL_DEFAULT_MODEL,

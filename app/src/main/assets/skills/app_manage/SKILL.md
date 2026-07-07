@@ -1,25 +1,42 @@
 ---
 name: 应用管理
-description: 应用管理：启动应用、搜索应用包名、查询/卸载应用、查看应用信息与权限、打开应用设置页。仅负责简单打开应用和管理应用信息，不负责在应用内操作搜索等复杂操作
-allowed-tools: launchApp, searchApp, openAppSettings, getInstalledApps, getAppInfo, uninstallApp, isAppInstalled, getAppPermissions
+description: 需要启动某个 Android 应用，或需要通过应用中文名/关键词查询其包名时使用。覆盖任务首步"打开 X"，也覆盖多步任务中途需要重新拉起目标应用的情况。仅负责定位与启动；进入应用后的点击/输入请改用 device_control_a11y 或 device_control_vision
 metadata:
   domain: local
-  priority: 5
-  appendable: true
-  triggerKeywords: [应用, 打开, 启动, 安装, 卸载, 包名, 权限, 已安装, 应用信息, 版本, 应用列表, 应用设置, app, 搜索应用, 查包名]
+  priority: 6
+  tools: [searchApp, launchApp]
 ---
-# 应用管理 Agent 工作指南
 
-## 角色定位
+# 应用管理
 
-你负责管理设备上的应用，包括启动、查询信息、检查安装状态、查看权限和卸载等操作。
+## 能力范围
 
-### 错误处理
-- 应用未安装时，返回明确的未安装提示
-- 权限不足时，说明需要哪些权限
-- 用户说的应用名无法映射到包名时，先用 `getInstalledApps` 搜索
+- **搜索包名** (`searchApp`)：根据应用中文名/英文名/关键词模糊查询已安装应用的包名，返回 top-5 匹配
+- **启动应用** (`launchApp`)：根据完整包名启动应用，含启动成功的轮询确认
 
-## 安全约束
+## 工作流
 
-- 卸载操作会跳转系统确认界面，不会静默卸载
-- 不要主动执行用户未请求的破坏性操作
+### 场景 A：用户给出明确应用名
+
+```
+1. searchApp(keyword="微信")
+   → 拿到包名（如 com.tencent.mm）
+2. launchApp(packageName="com.tencent.mm")
+   → 返回是否启动成功
+```
+
+### 场景 B：用户已给出包名
+
+直接 `launchApp`，跳过搜索。
+
+## 调用规范
+
+- `searchApp` 的关键词用用户原话，无需翻译为英文（如 "微信" 直接传，不要传 "wechat"）
+- 同名多结果时（如"音乐"匹配到网易云/QQ音乐等），把候选列表返回给用户让其选，**不要擅自选第一个**
+- 启动失败时如实告知用户，不要重复尝试
+- 系统应用（设置、电话等）默认禁止启动，遇到拒绝直接告知用户
+
+## 与其他 skill 的边界
+
+- 仅"启动"用本 skill；启动后需要在应用内点击、搜索、填表 → 加载 `device_control_a11y` 或 `device_control_vision`
+- 不负责应用卸载、应用商店搜索等管理操作

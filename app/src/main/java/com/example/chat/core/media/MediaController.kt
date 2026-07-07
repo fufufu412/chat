@@ -1,6 +1,7 @@
 package com.example.chat.core.media
 
 import android.util.Log
+import com.example.chat.core.error.MediaError
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.tts.TTSParams
 import kotlinx.coroutines.CoroutineScope
@@ -45,8 +46,11 @@ class MediaController @Inject constructor(
     private val _ttsEnabled = MutableStateFlow(false)
     val ttsEnabled: StateFlow<Boolean> = _ttsEnabled.asStateFlow()
 
-    private val _asrError = MutableStateFlow<String?>(null)
-    val asrError: StateFlow<String?> = _asrError.asStateFlow()
+    private val _ttsError = MutableStateFlow<MediaError?>(null)
+    val ttsError: StateFlow<MediaError?> = _ttsError.asStateFlow()
+
+    private val _asrError = MutableStateFlow<MediaError?>(null)
+    val asrError: StateFlow<MediaError?> = _asrError.asStateFlow()
 
     /**
      * 初始化媒体控制器（同步）
@@ -88,6 +92,11 @@ class MediaController @Inject constructor(
         scope.launch {
             mediaManager.ttsEnabled.collect { enabled ->
                 _ttsEnabled.value = enabled
+            }
+        }
+        scope.launch {
+            mediaManager.ttsError.collect { error ->
+                _ttsError.value = error
             }
         }
     }

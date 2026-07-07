@@ -5,12 +5,53 @@
     android:layout_height="match_parent"
     android:background="#00000000">
 
-    <ImageView
-        android:id="@+id/imagePreviewFull"
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/viewPagerImages"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:adjustViewBounds="true"
-        android:scaleType="fitCenter"
-        android:contentDescription="图片预览" />
+        android:layout_height="match_parent" />
+
+    <TextView
+        android:id="@+id/textImageCounter"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="32dp"
+        android:background="#66000000"
+        android:fontFamily="sans-serif-medium"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/btnPrevImage"
+        android:layout_width="48dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center_vertical|start"
+        android:layout_marginStart="12dp"
+        android:background="#33000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:text="‹"
+        android:textColor="#FFFFFFFF"
+        android:textSize="36sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/btnNextImage"
+        android:layout_width="48dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center_vertical|end"
+        android:layout_marginEnd="12dp"
+        android:background="#33000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:text="›"
+        android:textColor="#FFFFFFFF"
+        android:textSize="36sp"
+        android:visibility="gone" />
 
 </FrameLayout>

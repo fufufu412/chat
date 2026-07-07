@@ -6,6 +6,7 @@ import com.example.chat.core.memory.Message
 import com.example.chat.core.memory.MessageType
 import com.example.chat.core.memory.Sender
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -248,6 +249,9 @@ class ShortTermMemoryStorage @Inject constructor(
 
 /**
  * 消息 DTO（用于序列化）
+ *
+ * P0 扩展:增加 toolCalls / toolCallId 字段,支持 tool_call 历史持久化。
+ * 默认值为 null/empty,旧 JSON 文件不含这些字段也能正常反序列化（向后兼容）。
  */
 data class MessageDto(
     val id: String,
@@ -256,7 +260,9 @@ data class MessageDto(
     val type: String,
     val content: String,
     val timestamp: Long,
-    val metadata: Map<String, Any>? = null
+    val metadata: Map<String, Any>? = null,
+    @SerializedName("tool_calls") val toolCalls: List<com.example.chat.core.protocol.ToolCall>? = null,
+    @SerializedName("tool_call_id") val toolCallId: String? = null
 )
 
 /**
@@ -278,15 +284,19 @@ fun Message.toDto(): MessageDto = MessageDto(
     type = type.name,
     content = content,
     timestamp = timestamp,
-    metadata = metadata.ifEmpty { null }
+    metadata = metadata.ifEmpty { null },
+    toolCalls = toolCalls.takeIf { it.isNotEmpty() },
+    toolCallId = toolCallId
 )
 
 fun MessageDto.toMessage(): Message = Message(
     id = id,
     sessionId = sessionId,
-    sender = Sender.valueOf(sender),
+    sender = runCatching { Sender.valueOf(sender) }.getOrDefault(Sender.USER),
     type = MessageType.valueOf(type),
     content = content,
     timestamp = timestamp,
-    metadata = metadata ?: emptyMap()
+    metadata = metadata ?: emptyMap(),
+    toolCalls = toolCalls ?: emptyList(),
+    toolCallId = toolCallId
 )

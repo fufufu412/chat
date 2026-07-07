@@ -10,34 +10,30 @@ package com.example.chat.ui.chat.widget
  */
 class TaskStateManager {
 
-    /** 任务唯一标识 */
-    data class TaskId(val sessionId: String, val agentId: String)
+    /** 任务唯一标识：sessionId + 工具名 */
+    data class TaskId(val sessionId: String, val toolName: String)
 
     /** 任务状态 */
     sealed class TaskState {
         abstract val taskId: TaskId
-        abstract val skillId: String?
-        abstract val promptPreview: String
+        abstract val title: String
 
         data class Loading(
             override val taskId: TaskId,
-            override val skillId: String?,
-            override val promptPreview: String,
-            val toolName: String? = null,
-            val toolContext: String? = null
+            override val title: String,
+            val toolContext: String? = null,
+            val paramLines: List<ToolCardRenderer.ParamLine> = emptyList()
         ) : TaskState()
 
         data class Success(
             override val taskId: TaskId,
-            override val skillId: String?,
-            override val promptPreview: String,
+            override val title: String,
             val summary: String
         ) : TaskState()
 
         data class Error(
             override val taskId: TaskId,
-            override val skillId: String?,
-            override val promptPreview: String,
+            override val title: String,
             val error: String
         ) : TaskState()
     }

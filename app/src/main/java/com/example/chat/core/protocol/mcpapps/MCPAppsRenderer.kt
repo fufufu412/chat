@@ -56,11 +56,35 @@ class MCPAppsRenderer(
         private const val TAG = "MCPAppsRenderer"
         private const val MAX_ACTIVE_WEBVIEWS = 10  // 增大限制，配合 RecyclerView 缓存，避免 WebView 被过早销毁
         private const val VISUAL_READY_TIMEOUT_MS = 8_000L  // 8秒超时兜底
+
+        // P3-1: 预编译 JS 字符串常量，避免每次 evaluateJavascript 重复分配模板字符串
+        // sendToWebView 的 JS 包装器（保留 %s 占位符供 json 注入）
+        private const val JS_SEND_TO_WEBVIEW = "" +
+            "(function(){try{var msg=JSON.parse(%s);var event=new CustomEvent('mcp-apps-host-message',{detail:msg});window.dispatchEvent(event)}catch(e){console.error('[Host] sendToWebView error:',e)}})();"
+
+        // 从全屏→嵌入布局恢复 JS（moveWebViewBackInternal 使用，含 %s scroll 占位符）
+        private const val JS_RESTORE_EMBED_LAYOUT = "" +
+            "(function(){" +
+            "document.documentElement.style.overflow='auto';document.body.style.overflow='auto';" +
+            "document.body.style.margin='';document.body.style.padding='';" +
+            "document.body.style.width='';document.body.style.height='';" +
+            "document.body.style.backgroundColor='';document.documentElement.style.backgroundColor='';" +
+            "window.scrollTo(%s,%s);" +
+            "})();"
+
+        // 嵌入→全屏布局 JS（applyFullscreenLayoutWithAnimation 使用）
+        private const val JS_APPLY_FULLSCREEN_LAYOUT = "" +
+            "(function(){var h=document.documentElement;var b=document.body;h.style.height='100%';b.style.height='100%';b.style.margin='0';b.style.padding='0';h.style.overflow='hidden';b.style.overflow='hidden';b.style.position='relative';})();"
     }
 
     // ============ P1: 渲染性能指标（委托到 RenderMetricsCollector） ============
 
     private val renderMetricsCollector = RenderMetricsCollector()
+
+    // ============ Phase 1 A-2: Capability 颁发器 ============
+    // 每个 MCP App 实例（WebView）对应一个 capability，destroy 时主动 revoke；
+    // 默认 TTL 30 分钟作为 WebView 销毁之外的兜底防线。
+    private val capabilityIssuer = AppCapabilityIssuer()
 
     private fun recordMetric(webViewId: String, serverId: String, update: (RenderMetricsCollector.RenderMetrics) -> RenderMetricsCollector.RenderMetrics) {
         renderMetricsCollector.record(webViewId, serverId, update)
@@ -80,21 +104,24 @@ class MCPAppsRenderer(
         override fun onTrimMemory(level: Int) {
             when (level) {
                 ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-                    Log.w(TAG, "Memory pressure: RUNNING_LOW, releasing inactive WebViews")
+                    Log.w(TAG, "Memory pressure: RUNNING_LOW, tiered release")
                     releaseInactiveWebViews(getActiveWebViewIds())
-                    MCPAppsWebViewPool.clear()
+                    // P1-1: 分级释放池中一半而非全量清空
+                    MCPAppsWebViewPool.onTrimMemory(level)
                     MCPAppsConfig.clearWrappedHtmlCache()
                 }
                 ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
                     Log.w(TAG, "Memory pressure: CRITICAL, aggressive cleanup")
                     val visibleIds = getActiveWebViewIds()
                     releaseInactiveWebViews(visibleIds)
+                    MCPAppsWebViewPool.onTrimMemory(level)
                     mcpManager.uiCache.clear()
                     MCPAppsConfig.clearWrappedHtmlCache()
                     cachedErrorPageTemplate = null
                 }
                 ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
-                    Log.d(TAG, "App entering background, pausing WebViews")
+                    Log.d(TAG, "App entering background, clearing pool")
+                    MCPAppsWebViewPool.onTrimMemory(level)
                     onPause()
                 }
             }
@@ -106,7 +133,33 @@ class MCPAppsRenderer(
 
     init {
         context.applicationContext.registerComponentCallbacks(memoryCallbacks)
-        MCPAppsConfig.getRuntimeScript(context)
+        // P0-2: 删除同步预热 runtime.js（init 是同步块，预热是主线程 IO 阻塞）
+        // runtime.js 改为 lazy 加载，首次 wrap 时通过 Dispatchers.IO 异步读
+
+        // 阶段 5 Layer 3: 启动期异步校验 assets 完整性
+        // 失败时 Log.w 告警，不阻塞 init；后续可接入独立 IntegrityMetrics 报告
+        scope.launch {
+            val checker = com.example.chat.core.protocol.local.AssetsIntegrityChecker(context)
+            when (val result = checker.verify()) {
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.Pass -> {
+                    SecureLog.d(TAG, "assets integrity: pass (${result.entries} files, ${result.durationMs}ms)")
+                }
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.FirstTimeBaseline -> {
+                    SecureLog.i(TAG, "assets integrity: 首次启动建立基线")
+                }
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.Fail -> {
+                    SecureLog.w(
+                        TAG,
+                        "assets integrity: FAIL mismatched=${result.mismatched.size} " +
+                            "missing=${result.missing.size} unexpected=${result.unexpected.size}"
+                    )
+                    result.mismatched.forEach { SecureLog.w(TAG, "  被篡改: $it") }
+                }
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.Error -> {
+                    SecureLog.e(TAG, "assets integrity: error ${result.message}")
+                }
+            }
+        }
     }
 
     /**
@@ -209,7 +262,13 @@ class MCPAppsRenderer(
         val uiUri: String,
         val instanceId: String,  // 实例 ID，用于区分同一 App 的多个实例
         var onPageFinished: (() -> Unit)? = null,  // 页面加载完成回调，可更新（复用 WebView 时需要替换）
-        var isPageLoaded: Boolean = false  // 页面是否已加载完成（onPageFinished 已触发）
+        var isPageLoaded: Boolean = false,  // 页面是否已加载完成（onPageFinished 已触发）
+        /**
+         * instance 关联的上下文（如 ClaudeCodeTool 的 sessionId / taskId）。
+         * WebView onPageFinished 后会通过 bridge.notifyInstanceContext 推送给前端。
+         * 留空表示没有上下文。
+         */
+        val instanceContext: Map<String, Any?> = emptyMap(),
     )
 
     /**
@@ -246,7 +305,12 @@ class MCPAppsRenderer(
         width: Int = FrameLayout.LayoutParams.MATCH_PARENT,
         height: Int = FrameLayout.LayoutParams.WRAP_CONTENT,
         onPageFinished: (() -> Unit)? = null,
-        instanceId: String? = null
+        instanceId: String? = null,
+        /**
+         * instance 关联的上下文（如 ClaudeCodeTool 的 sessionId）。
+         * onPageFinished 后会通过 bridge.notifyInstanceContext 推送给 HTML。
+         */
+        instanceContext: Map<String, Any?> = emptyMap(),
     ): WebViewInfo {
         val effectiveInstanceId = instanceId ?: allocateInstanceId(serverId)
 
@@ -283,7 +347,8 @@ class MCPAppsRenderer(
         }
 
         // R-08: 传递 webViewId 给 setupWebView
-        val bridge = setupWebView(webView, webViewId, serverId, onPageFinished)
+        // Phase 1 A-2: 传递 uiUri + effectiveInstanceId 用于 capability 颁发
+        val bridge = setupWebView(webView, webViewId, serverId, uiUri, effectiveInstanceId, onPageFinished)
         container.addView(webView)
 
         // 关键：在 attach 到 Window 后再确认硬件层设置生效
@@ -302,7 +367,8 @@ class MCPAppsRenderer(
             serverId = serverId,
             uiUri = uiUri,
             instanceId = effectiveInstanceId,
-            onPageFinished = onPageFinished
+            onPageFinished = onPageFinished,
+            instanceContext = instanceContext,
         )
         _activeWebViews.update { it + info }
 
@@ -363,7 +429,8 @@ class MCPAppsRenderer(
         }
 
         // 全屏模式启用缩放支持
-        val bridge = setupWebView(webView, fullscreenWebViewId, serverId, enableZoom = true, onPageFinished = onPageFinished)
+        // Phase 1 A-2: 传递 uiUri + effectiveInstanceId 用于 capability 颁发
+        val bridge = setupWebView(webView, fullscreenWebViewId, serverId, uiUri, effectiveInstanceId, enableZoom = true, onPageFinished = onPageFinished)
 
         // 修复：创建 WebViewInfo 并加入 activeWebViews
         val info = WebViewInfo(
@@ -402,19 +469,39 @@ class MCPAppsRenderer(
      * 配置 WebView
      * @param webViewId WebView 唯一标识符（用于高度调整防抖）
      * @param serverId MCP 服务器 ID
+     * @param uiUri MCP App 资源 URI（Phase 1 A-2 用于 capability 颁发）
+     * @param instanceId MCP App 实例 ID（Phase 1 A-2 用于 capability 颁发）
      * @param onPageFinished 页面加载完成回调
      * @param enableZoom 是否启用缩放（全屏模式需要）
      * @return 创建的 MCPAppsBridge 实例
      */
-    private fun setupWebView(webView: WebView, webViewId: String, serverId: String, onPageFinished: (() -> Unit)? = null, enableZoom: Boolean = false): MCPAppsBridge {
+    private fun setupWebView(
+        webView: WebView,
+        webViewId: String,
+        serverId: String,
+        uiUri: String,
+        instanceId: String,
+        onPageFinished: (() -> Unit)? = null,
+        enableZoom: Boolean = false,
+    ): MCPAppsBridge {
         // 应用安全配置
         MCPAppsConfig.configureWebView(webView, enableZoom)
+
+        // Phase 1 A-2: 为本 MCP App 实例颁发 capability
+        // 默认 allowedMethods 覆盖 MCPAppsProtocol 所有常量，allowedTools 暂为 null（向后兼容）
+        val capability = capabilityIssuer.issue(
+            serverId = serverId,
+            uiUri = uiUri,
+            instanceId = instanceId,
+        )
 
         // 创建 JavaScript Bridge
         val bridge = MCPAppsBridge(
             mcpManager = mcpManager,
             serverId = serverId,
             scope = scope,
+            appCapability = capability,
+            capabilityIssuer = capabilityIssuer,
             onResponse = { json ->
                 sendToWebView(webView, json)
             },
@@ -438,6 +525,9 @@ class MCPAppsRenderer(
                 markJsRafReady(webViewId, serverId, jsSource)
             }
         )
+        // 阶段 7.1: 绑定 metrics + 记录 capability 颁发
+        bridge.bindMetrics(renderMetricsCollector, webViewId, serverId)
+        renderMetricsCollector.recordCapabilityIssued(webViewId, serverId)
 
         // 注入 JavaScript Interface
         webView.addJavascriptInterface(bridge, "MCPAppsHost")
@@ -468,6 +558,17 @@ class MCPAppsRenderer(
                 val currentInfo = _activeWebViews.value.find { it.id == webViewId }
                 if (currentInfo != null) {
                     currentInfo.isPageLoaded = true
+                }
+
+                // 推送 instance 上下文（ClaudeCodeTool sessionId 等）到 HTML
+                // 必须在 HTML 端 ui/initialize 之前到达，否则会丢；JS 端在 init 后会监听
+                val ctx = currentInfo?.instanceContext
+                if (!ctx.isNullOrEmpty()) {
+                    bridge.notifyInstanceContext(
+                        sessionId = ctx["sessionId"] as? String,
+                        taskId = ctx["taskId"] as? String,
+                        extra = ctx,
+                    )
                 }
 
                 // 等待首帧绘制完成后再标记 UI 可视化并触发动画
@@ -687,12 +788,15 @@ class MCPAppsRenderer(
         }
 
         // 包装 HTML 内容（注入 runtime 脚本，使用唯一 origin 隔离 localStorage）
-        // CPU 密集型操作（Jsoup.parse + outerHtml 序列化），移到 Default 线程避免阻塞主线程
-        // P0 优化：传入 cacheKey 启用包装后 HTML 缓存，避免重复 Jsoup 解析
-        val htmlCacheKey = if (serverId != null && uiUri != null) "${serverId}:${uiUri}:${if (enableZoom) "zoom" else "embed"}:v4" else null
-        val wrappedHtml = withContext(Dispatchers.Default) {
-            MCPAppsConfig.wrapHTMLContent(htmlContent, context, enableZoom = enableZoom, instanceId = instanceId, cacheKey = htmlCacheKey)
-        }
+        // P0-2: wrap 本身已 suspend，内部 IO 走 Dispatchers.IO、CPU 走 Default（wrap 内部决定）
+        // 不再外层 withContext 包装线程（避免 Default 跑 IO 浪费 CPU 线程）
+        val htmlCacheKey = if (serverId != null && uiUri != null) "${serverId}:${uiUri}:${if (enableZoom) "zoom" else "embed"}:v6" else null
+        val wrappedHtml = MCPAppsConfig.wrapHTMLContent(
+            htmlContent, context,
+            enableZoom = enableZoom,
+            instanceId = instanceId,
+            cacheKey = htmlCacheKey,
+        )
         val baseUrl = if (instanceId != null) MCPAppsConfig.originForInstance(instanceId) else "https://mcp-apps.local/"
 
         withContext(Dispatchers.Main) {
@@ -817,21 +921,10 @@ class MCPAppsRenderer(
      * 使用自定义事件 'mcp-apps-host-message' 避免 SDK 的消息循环
      */
     private fun sendToWebView(webView: WebView, json: String) {
-        // 使用 Gson 进行安全的 JSON 字符串转义
+        // 使用 Gson 进行安全的 JSON 字符串转义，然后注入常规模板
+        // P3-1: 用 String.format 替代模板字符串 + trimIndent，减少每次消息发送的 GC 分配
         val safeJsonStr = rendererGson.toJson(json)
-        val js = """
-            (function() {
-                try {
-                    var msg = JSON.parse($safeJsonStr);
-                    // 使用自定义事件，避免触发 SDK 的 message listener 循环
-                    var event = new CustomEvent('mcp-apps-host-message', { detail: msg });
-                    window.dispatchEvent(event);
-                } catch(e) {
-                    console.error('[Host] sendToWebView error:', e);
-                }
-            })();
-        """.trimIndent()
-        webView.evaluateJavascript(js, null)
+        webView.evaluateJavascript(JS_SEND_TO_WEBVIEW.format(safeJsonStr), null)
     }
 
     /**
@@ -960,14 +1053,28 @@ class MCPAppsRenderer(
      * 尝试归还到预热池，池满时才销毁
      */
     private fun destroyWebView(info: WebViewInfo) {
+        // P2-1: 记录 destroy 开始时间
+        val destroyStart = System.currentTimeMillis()
+        recordMetric(info.id, info.serverId) { it.copy(destroyStart = destroyStart) }
+
+        // Phase 1 A-2: 立即 revoke capability（让还在飞行中的 postMessage 调用立即失败）
+        capabilityIssuer.revoke(info.bridge.appCapability.token)
+        // 阶段 7.1: 记录 capability revoke 计数
+        renderMetricsCollector.recordCapabilityRevoked(info.id, info.serverId)
+
         // 清理就绪状态，避免内存泄漏
         webViewReadyStates.remove(info.id)
         // 清理超时计时器
         cancelVisualReadyTimeout(info.id)
         // 清理高度调整状态
         heightAdjuster.reset(info.id)
-        // 清理已发送追踪状态
-        sentToolResults[info.serverId]?.remove(info.id)
+        // 清理已发送追踪状态（复合键）
+        val key = WebViewKey(info.serverId, info.uiUri)
+        sentToolResults[key]?.remove(info.id)
+        // 若该 uiUri 下已无活跃 WebView，移除整个 key 防止 Map 无限增长
+        if (sentToolResults[key]?.isEmpty() == true) {
+            sentToolResults.remove(key)
+        }
         // 清理滚动状态
         scrollStateManager.clearFor(info.instanceId)
         // 清理渲染指标
@@ -982,6 +1089,9 @@ class MCPAppsRenderer(
                 // 归还到预热池（池满时自动销毁）
                 MCPAppsWebViewPool.release(this)
             }
+            // P2-1: 记录 destroy 结束时间
+            val destroyDone = System.currentTimeMillis()
+            recordMetric(info.id, info.serverId) { it.copy(destroyDone = destroyDone) }
         } catch (e: Exception) {
             Log.w(TAG, "Error destroying WebView: ${info.id}", e)
         }
@@ -1040,7 +1150,7 @@ class MCPAppsRenderer(
                 // 从全屏容器移出
                 currentContainer?.removeView(webView)
 
-                // 重置缩放设置（与 MCPAppFloatingView.detachWebView 一致）
+                // 重置缩放设置（与嵌入式模式一致）
                 webView.settings.apply {
                     setSupportZoom(false)
                     builtInZoomControls = false
@@ -1093,21 +1203,11 @@ class MCPAppsRenderer(
         // 添加回原容器
         originalContainer.addView(webView)
 
-        // 先执行 JavaScript 恢复嵌入布局
-        webView.evaluateJavascript("""
-            (function() {
-                // 恢复正常布局
-                document.documentElement.style.overflow = 'auto';
-                document.body.style.overflow = 'auto';
-                document.body.style.margin = '';
-                document.body.style.padding = '';
-                document.body.style.width = '';
-                document.body.style.height = '';
-                document.body.style.backgroundColor = '';
-                document.documentElement.style.backgroundColor = '';
-                window.scrollTo($scrollX, $scrollY);
-            })();
-        """.trimIndent(), null)
+        // P3-1: 使用预编译常量 + String.format 替代模板字符串 + trimIndent
+        webView.evaluateJavascript(
+            JS_RESTORE_EMBED_LAYOUT.format(scrollX, scrollY),
+            null
+        )
 
         // 延迟一帧后再淡入，确保 JavaScript 执行完成
         android.view.Choreographer.getInstance().postFrameCallback {
@@ -1361,23 +1461,9 @@ class MCPAppsRenderer(
         // 清除全屏状态
         fullscreenState = null
 
-        // 先执行 JavaScript 恢复嵌入布局
+        // P3-1: 使用预编译常量恢复嵌入布局
         webView.evaluateJavascript(
-            """
-            (function() {
-                // 恢复正常布局
-                document.documentElement.style.overflow = 'auto';
-                document.body.style.overflow = 'auto';
-                document.body.style.margin = '';
-                document.body.style.padding = '';
-                document.body.style.width = '';
-                document.body.style.height = '';
-                document.body.style.backgroundColor = '';
-                document.documentElement.style.backgroundColor = '';
-                // 恢复嵌入时的滚动位置（window 级别，嵌套滚动容器由 ScrollManager 恢复）
-                window.scrollTo($savedScrollX, $savedScrollY);
-            })();
-            """.trimIndent(),
+            JS_RESTORE_EMBED_LAYOUT.format(savedScrollX, savedScrollY),
             null
         )
 
@@ -1486,20 +1572,29 @@ class MCPAppsRenderer(
 
     private val rendererGson = Gson()
 
+    /**
+     * 复合键：精确标识一个 MCP App（serverId + uiUri）。
+     *
+     * 之前用 serverId 单键做缓存/投递，导致同 server 下多个 MCP App 互相串味
+     * （image-search-app 收到 schedule-app 的 result 等）。复合键确保隔离。
+     */
+    private data class WebViewKey(val serverId: String, val uiUri: String)
+
     // R-04: 使用 ConcurrentHashMap 保证线程安全（多协程/多线程访问）
-    private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Map<String, Any?>>>()
+    // 缓存键升级为 WebViewKey：每个 MCP App 独立一份 pending，互不污染
+    private val pendingToolResults = java.util.concurrent.ConcurrentHashMap<WebViewKey, java.util.concurrent.CopyOnWriteArrayList<Map<String, Any?>>>()
 
     /**
-     * 缓存最后一次 toolInput（按 serverId）
+     * 缓存最后一次 toolInput（按 WebViewKey）
      * WebView 不存在时 toolInput 会丢失，需要在 WebView 就绪后补发
      */
-    private val pendingToolInputs = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any?>>()
+    private val pendingToolInputs = java.util.concurrent.ConcurrentHashMap<WebViewKey, Map<String, Any?>>()
 
     /**
-     * 追踪已发送 tool result 的 WebView（serverId -> Set<webViewId>）
-     * 用于多 WebView 场景：同一个 serverId 的缓存结果需要发送给所有 WebView，而不是只发一次就清空
+     * 追踪已发送 tool result 的 WebView（WebViewKey -> Set<webViewId>）
+     * 用于多 WebView 场景：同一 uiUri 下多个实例都收到一次，避免重复发
      */
-    private val sentToolResults = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<String, Boolean>>()
+    private val sentToolResults = java.util.concurrent.ConcurrentHashMap<WebViewKey, java.util.concurrent.ConcurrentHashMap<String, Boolean>>()
 
     /**
      * WebView 就绪状态：Layer1 + Layer2 + SDK 初始化完成 + 骨架屏淡出完成
@@ -1534,21 +1629,32 @@ class MCPAppsRenderer(
      * 通知 WebView 工具开始执行
      * @param serverId MCP 服务器 ID
      * @param arguments 工具调用参数
+     * @param uiUri UI 资源 URI（可选，传入时按 (serverId, uiUri) 精确定位）
      */
-    fun notifyToolInput(serverId: String, arguments: Map<String, Any?>) {
-        Log.d(TAG, "notifyToolInput: serverId=$serverId, arguments=${arguments.keys}, activeWebViews=${_activeWebViews.value.size}")
+    fun notifyToolInput(serverId: String, arguments: Map<String, Any?>, uiUri: String? = null) {
+        Log.d(TAG, "notifyToolInput: serverId=$serverId, uiUri=$uiUri, arguments=${arguments.keys}, activeWebViews=${_activeWebViews.value.size}")
 
         // 先切到主线程再使用 Choreographer（onToolStart 可能在后台线程回调）
         // 单层 postFrameCallback 已足够对齐 vsync、在当前动画帧之后执行；
         // 双层回调会额外延迟一帧（~16ms），无收益。
         mainHandler.post {
             android.view.Choreographer.getInstance().postFrameCallback {
-                val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
+                val matchingViews = if (uiUri != null) {
+                    _activeWebViews.value.filter { it.serverId == serverId && it.uiUri == uiUri }
+                } else {
+                    _activeWebViews.value.filter { it.serverId == serverId }
+                }
                 Log.d(TAG, "notifyToolInput: matchingViews count=${matchingViews.size}")
                 if (matchingViews.isEmpty()) {
-                    // WebView 还未创建，按 serverId 缓存 toolInput（覆盖之前的，只保留最后一次）
-                    Log.d(TAG, "notifyToolInput: no active WebView, caching input for serverId=$serverId")
-                    pendingToolInputs[serverId] = arguments
+                    // WebView 还未创建，按 (serverId, uiUri) 缓存 toolInput
+                    // uiUri 为 null 时不缓存（与 notifyToolResult 对称）
+                    if (uiUri != null) {
+                        val key = WebViewKey(serverId, uiUri)
+                        Log.d(TAG, "notifyToolInput: no active WebView, caching input for key=($serverId, $uiUri)")
+                        pendingToolInputs[key] = arguments
+                    } else {
+                        Log.d(TAG, "notifyToolInput: no uiUri hint and no active WebView, dropping input (legacy path)")
+                    }
                 } else {
                     matchingViews.forEach { info ->
                         info.bridge.notifyToolInput(arguments)
@@ -1561,12 +1667,15 @@ class MCPAppsRenderer(
     /**
      * 通知 WebView 工具执行结果
      * 只发送成功的结果，失败结果不发送（等待重试或最终失败时不渲染）
-     * 按 serverId 广播到所有对应 WebView
+     * 优先按 (serverId, uiUri) 复合键精确定位到具体 MCP App，避免跨 app 串味
+     *
      * @param serverId MCP 服务器 ID
      * @param invokeResult MCP 工具执行结果
+     * @param uiUri UI 资源 URI（可选，传入时按 (serverId, uiUri) 精确定位；
+     *              传入 null 时按原 serverId 行为广播给同 server 下所有 WebView，向后兼容）
      */
-    fun notifyToolResult(serverId: String, invokeResult: InvokeResult) {
-        Log.d(TAG, "notifyToolResult: serverId=$serverId, success=${invokeResult.success}, activeWebViews=${_activeWebViews.value.size}")
+    fun notifyToolResult(serverId: String, invokeResult: InvokeResult, uiUri: String? = null) {
+        Log.d(TAG, "notifyToolResult: serverId=$serverId, uiUri=$uiUri, success=${invokeResult.success}, activeWebViews=${_activeWebViews.value.size}")
 
         // 构建 CallToolResult 格式
         val callToolResult: Map<String, Any?> = if (invokeResult.success) {
@@ -1600,18 +1709,37 @@ class MCPAppsRenderer(
         }
 
         // 新的 tool result 到来，清除旧的缓存和追踪状态
-        // 这样新结果可以发送给所有 WebView（包括之前已经收到过旧结果的）
-        pendingToolResults.remove(serverId)
-        sentToolResults.remove(serverId)
+        // 精度优化：传入 uiUri 时只清该 key 的缓存；
+        // 未传 uiUri 时清空该 server 下所有 uiUri 的缓存（兼容旧调用方）
+        if (uiUri != null) {
+            val key = WebViewKey(serverId, uiUri)
+            pendingToolResults.remove(key)
+            sentToolResults.remove(key)
+        } else {
+            pendingToolResults.keys.filter { it.serverId == serverId }
+                .forEach { pendingToolResults.remove(it); sentToolResults.remove(it) }
+        }
 
-        // 按 serverId 查找所有匹配的 WebView
-        val matchingViews = _activeWebViews.value.filter { it.serverId == serverId }
-        Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size}")
+        // 按 (serverId, uiUri) 复合键查找匹配的 WebView
+        // uiUri 为 null 时降级到原 serverId-only 行为，向后兼容
+        val matchingViews = if (uiUri != null) {
+            _activeWebViews.value.filter { it.serverId == serverId && it.uiUri == uiUri }
+        } else {
+            _activeWebViews.value.filter { it.serverId == serverId }
+        }
+        Log.d(TAG, "notifyToolResult: matchingViews count=${matchingViews.size} (key=${if (uiUri != null) "serverId+uiUri" else "serverId-only"})")
 
         if (matchingViews.isEmpty()) {
-            // WebView 还未创建，按 serverId 缓存
-            Log.d(TAG, "notifyToolResult: no active WebView, caching result for serverId=$serverId")
-            pendingToolResults.computeIfAbsent(serverId) { java.util.concurrent.CopyOnWriteArrayList() }.add(callToolResult)
+            // WebView 还未创建，按复合键缓存
+            if (uiUri != null) {
+                val key = WebViewKey(serverId, uiUri)
+                Log.d(TAG, "notifyToolResult: no active WebView, caching result for key=($serverId, $uiUri)")
+                pendingToolResults.computeIfAbsent(key) { java.util.concurrent.CopyOnWriteArrayList() }.add(callToolResult)
+            } else {
+                // 旧调用方语义：缓存到每个 uiUri 的 key（覆盖性补发）
+                // 这里保持向后兼容：不缓存，避免越界错发
+                Log.d(TAG, "notifyToolResult: no uiUri hint and no active WebView, dropping result (legacy path)")
+            }
         } else {
             // WebView 已存在，只发送成功的结果
             val isError = callToolResult["isError"] as? Boolean ?: false
@@ -1705,6 +1833,12 @@ class MCPAppsRenderer(
                 Log.w(TAG, "startVisualReadyTimeout: timeout after ${VISUAL_READY_TIMEOUT_MS}ms, " +
                         "layer1=$layer1Ready, layer2=$layer2Ready, forcing ready")
 
+                // P2-2: 记录超时告警（每次 startVisualReadyTimeout 最多触发 1 次，
+                // 反复超时意味着渲染层持续异常，需要告警关注）
+                recordMetric(webViewId, serverId) {
+                    it.copy(visualReadyTimeoutCount = it.visualReadyTimeoutCount + 1)
+                }
+
                 // 强制标记未就绪的层
                 if (!layer1Ready) {
                     state.layer1PageCommit.set(true)
@@ -1775,36 +1909,36 @@ class MCPAppsRenderer(
      * @param webViewId WebView ID，用于查找对应的 instanceId
      */
     private fun sendPendingNotificationsIfReady(webViewId: String) {
-        // 通过 webViewId 查找对应的 serverId
+        // 通过 webViewId 查找对应的 serverId + uiUri
         val info = _activeWebViews.value.find { it.id == webViewId } ?: return
-        val serverId = info.serverId
+        val key = WebViewKey(info.serverId, info.uiUri)
 
-        // 检查是否已经发送过给这个 WebView
-        val sentSet = sentToolResults.computeIfAbsent(serverId) { java.util.concurrent.ConcurrentHashMap() }
+        // 检查是否已经发送过给这个 WebView（复合键粒度）
+        val sentSet = sentToolResults.computeIfAbsent(key) { java.util.concurrent.ConcurrentHashMap() }
         if (sentSet.containsKey(webViewId)) {
             Log.d(TAG, "sendPendingNotificationsIfReady: already sent to webViewId=$webViewId, skipping")
             return
         }
 
-        // 先检查是否有缓存的 toolInput
-        val cachedInput = pendingToolInputs[serverId]
-        // 再检查是否有缓存的 toolResult
-        val pending = pendingToolResults[serverId]
+        // 先检查是否有缓存的 toolInput（按 (serverId, uiUri) 复合键）
+        val cachedInput = pendingToolInputs[key]
+        // 再检查是否有缓存的 toolResult（按 (serverId, uiUri) 复合键）
+        val pending = pendingToolResults[key]
 
         if (cachedInput == null && pending.isNullOrEmpty()) {
             // 没有任何缓存需要补发
             return
         }
 
-        Log.d(TAG, "sendPendingNotificationsIfReady: sending cached notifications for serverId=$serverId, webViewId=$webViewId")
+        Log.d(TAG, "sendPendingNotificationsIfReady: sending cached notifications for key=($key), webViewId=$webViewId")
 
         // 1. 先发送缓存的 toolInput（如果有）
         // 这样前端在收到初始状态前先有 start 信号，可以准备好游戏状态
         if (cachedInput != null) {
             info.bridge.notifyToolInput(cachedInput)
-            // toolInput 只需要发一次，发送后清除（所有 WebView 共享同一个 toolInput）
-            pendingToolInputs.remove(serverId)
-            Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-input for serverId=$serverId")
+            // toolInput 只需要发一次，发送后清除（同 uiUri 共享同一个 toolInput）
+            pendingToolInputs.remove(key)
+            Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-input for key=($key)")
         }
 
         // 2. 紧接着发送缓存的 toolResult（如果有）
@@ -1813,13 +1947,13 @@ class MCPAppsRenderer(
             val isError = lastResult["isError"] as? Boolean ?: false
             if (!isError) {
                 info.bridge.notifyToolResult(lastResult)
-                Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-result for serverId=$serverId to webViewId=$webViewId")
+                Log.d(TAG, "sendPendingNotificationsIfReady: sent cached tool-result for key=($key) to webViewId=$webViewId")
                 // 标记已发送给这个 WebView
                 sentSet[webViewId] = true
             } else {
-                Log.d(TAG, "sendPendingNotificationsIfReady: last result is error, not sending for serverId=$serverId")
+                Log.d(TAG, "sendPendingNotificationsIfReady: last result is error, not sending for key=($key)")
             }
-            // 注意：不再清空 pendingToolResults，让其他 WebView 也能收到
+            // 注意：不再清空 pendingToolResults，让同 uiUri 下其他 WebView 也能收到
         }
     }
 }

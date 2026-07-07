@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  类终端日志背景：简洁白色圆角矩形
+  - 极浅边框 #F0EDE3（0.75dp）暗示边缘，不抢戏
+  - 暖白渐变叠层（#FFFEF8 → #F4F0E0）增加温度感
+  - 不再含静态药丸：加载动画由 PillJumpingView（位于底部）提供，
+    终端日志区上方留出纯净白底以保证文字可读性
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 1. 白底 + 极浅描边 -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <solid android:color="#FFFFFF" />
+            <stroke
+                android:width="0.75dp"
+                android:color="#F0EDE3" />
+        </shape>
+    </item>
+
+    <!-- 2. 暖白渐变叠层 -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="#FFFEF8"
+                android:endColor="#F4F0E0"
+                android:type="linear" />
+        </shape>
+    </item>
+
+</layer-list>

@@ -7,13 +7,11 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
-import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.ui.floating.animation.FloatingChatAnimations
+import com.example.chat.ui.floating.util.AvatarLoader
+import com.example.chat.ui.floating.util.Constants
 import com.example.chat.core.role.BotRole
-import java.io.File
 
 /**
  * AI 面板最小化管理器
@@ -30,7 +28,6 @@ class PanelMinimizedManager(
 ) {
     companion object {
         private const val TAG = "PanelMinimizedManager"
-        private const val TAP_THRESHOLD = 15
     }
 
     private var minimizedView: View? = null
@@ -58,10 +55,7 @@ class PanelMinimizedManager(
         minimizedView = inflater.inflate(R.layout.floating_chat_minimized, null)
 
         // 加载角色头像
-        role?.let { r ->
-            val avatarView = minimizedView?.findViewById<ImageView>(R.id.imageAvatar)
-            loadAvatar(avatarView, r)
-        }
+        AvatarLoader.load(minimizedView?.findViewById(R.id.imageAvatar), role, context)
 
         // 设置触摸监听
         minimizedView?.setOnTouchListener { v, event ->
@@ -83,12 +77,13 @@ class PanelMinimizedManager(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = cachedX ?: (screenWidth - 80)
-            y = cachedY ?: (screenHeight / 2 - 32)
+            val density = context.resources.displayMetrics.density
+            x = cachedX ?: (screenWidth - (Constants.MINIMIZED_DEFAULT_RIGHT_MARGIN_DP * density).toInt())
+            y = cachedY ?: (screenHeight / 2 - (Constants.MINIMIZED_DEFAULT_VERTICAL_OFFSET_DP * density).toInt())
         }
 
         getWindowManager()?.addView(minimizedView, layoutParams)
-        FloatingChatAnimations.animateMinimizedEnter(minimizedView!!)
+        minimizedView?.let { FloatingChatAnimations.animateMinimizedEnter(it) }
     }
 
     /**
@@ -103,8 +98,9 @@ class PanelMinimizedManager(
             cachedY = params.y
         }
 
-        FloatingChatAnimations.animateMinimizedExit(minimizedView!!) {
-            getWindowManager()?.removeViewImmediate(minimizedView)
+        val view = minimizedView ?: return
+        FloatingChatAnimations.animateMinimizedExit(view) {
+            getWindowManager()?.removeViewImmediate(view)
             minimizedView = null
         }
     }
@@ -143,7 +139,7 @@ class PanelMinimizedManager(
                 val deltaX = kotlin.math.abs(event.rawX - lastTouchX).toInt()
                 val deltaY = kotlin.math.abs(event.rawY - lastTouchY).toInt()
 
-                if (deltaX < TAP_THRESHOLD && deltaY < TAP_THRESHOLD) {
+                if (deltaX < Constants.TAP_THRESHOLD_PX && deltaY < Constants.TAP_THRESHOLD_PX) {
                     Log.d(TAG, "点击头像，恢复悬浮窗")
                     onRestore()
                 }
@@ -151,26 +147,6 @@ class PanelMinimizedManager(
             }
         }
         return false
-    }
-
-    /**
-     * 加载头像
-     */
-    private fun loadAvatar(avatarView: ImageView?, role: BotRole) {
-        if (!role.avatar.isNullOrBlank()) {
-            val avatarFile = File(context.filesDir, role.avatar)
-            if (avatarFile.exists()) {
-                avatarView?.load(avatarFile) {
-                    transformations(CircleCropTransformation())
-                }
-            } else {
-                avatarView?.load(role.avatar) {
-                    transformations(CircleCropTransformation())
-                }
-            }
-        } else {
-            avatarView?.setImageResource(R.drawable.default_avatar)
-        }
     }
 
     /**

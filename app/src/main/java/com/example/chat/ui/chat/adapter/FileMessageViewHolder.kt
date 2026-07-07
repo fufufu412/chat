@@ -1,10 +1,11 @@
 package com.example.chat.ui.chat.adapter
 
+import android.content.res.ColorStateList
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
+import com.example.chat.core.agent.infra.ObservationEnricher
 import com.example.chat.databinding.ItemMessageFileBinding
 import com.example.chat.ui.chat.ChatUiMessage
 import java.io.File
@@ -15,8 +16,14 @@ import java.util.Locale
 class FileMessageViewHolder(
     private val binding: ItemMessageFileBinding,
     private val onFileClick: ((String, String, String) -> Unit)?,
-    private val onFileLongPress: ((String, String, String) -> Unit)?
+    private val onFileLongPress: ((String, String, String) -> Unit)?,
+    private val onSkillFileLongPress: ((String, String, String, String) -> Unit)?,
+    private val onMessageLongClick: ((ChatUiMessage, View) -> Unit)?
 ) : RecyclerView.ViewHolder(binding.root) {
+
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
+    }
 
     fun bind(message: ChatUiMessage, showTimestamp: Boolean, botAvatarPath: String?) {
         if (showTimestamp) {
@@ -27,44 +34,64 @@ class FileMessageViewHolder(
         }
 
         if (!botAvatarPath.isNullOrBlank() && File(botAvatarPath).exists()) {
-            binding.imageAvatar.load(File(botAvatarPath)) {
-                transformations(CircleCropTransformation())
-            }
+            binding.imageAvatar.load(File(botAvatarPath)) {}
         }
 
         val fileType = message.fileType?.lowercase() ?: "txt"
         val fileName = message.fileName ?: "file"
         val filePath = message.filePath ?: ""
+        val skillId = message.skillId
 
         binding.textFileName.text = ellipsizeFileName(fileName)
-        binding.textFileInfo.text = "${formatFileSize(message.fileSize)} · ${fileType.uppercase()}"
+        // 脚本产物 JSON(filesDir/scripts-output/):点击后会被自动转 MD 渲染,这里也显示更友好的副标题
+        val typeLabel = when {
+            fileType == "json" && isScriptOutputArtifact(filePath) -> "完整数据"
+            else -> fileType.uppercase()
+        }
+        binding.textFileInfo.text = "${formatFileSize(message.fileSize)} · $typeLabel"
 
-        val (iconRes, bgRes) = getFileTypeVisuals(fileType)
+        val (iconRes, iconTint) = getFileTypeVisuals(fileType)
         binding.imageFileIcon.setImageResource(iconRes)
-        binding.fileCard.setBackgroundResource(bgRes)
+        binding.imageFileIcon.imageTintList = iconTint
 
         binding.fileCard.setOnClickListener {
             onFileClick?.invoke(filePath, fileName, fileType)
         }
 
         binding.fileCard.setOnLongClickListener {
-            onFileLongPress?.invoke(filePath, fileName, fileType)
+            // ★ 技能文件长按优先调用 onSkillFileLongPress，跳转 SkillManager
+            if (skillId != null && onSkillFileLongPress != null) {
+                onSkillFileLongPress.invoke(skillId, filePath, fileName, fileType)
+            } else {
+                onFileLongPress?.invoke(filePath, fileName, fileType)
+            }
+            true
+        }
+
+        // 长按整条消息显示上下文菜单
+        binding.root.setOnLongClickListener {
+            onMessageLongClick?.invoke(message, binding.fileCard)
             true
         }
     }
 
     companion object {
-        fun getFileTypeVisuals(fileType: String): Pair<Int, Int> {
-            return when (fileType.lowercase()) {
-                "md", "markdown" -> R.drawable.ic_file_md to R.drawable.bg_file_card_md
-                "txt", "text" -> R.drawable.ic_file_txt to R.drawable.bg_file_card_txt
-                "json" -> R.drawable.ic_file_json to R.drawable.bg_file_card_json
-                "csv" -> R.drawable.ic_file_csv to R.drawable.bg_file_card_csv
-                "xml", "html", "htm" -> R.drawable.ic_file_markup to R.drawable.bg_file_card_markup
+        /**
+         * 根据文件类型返回图标资源和图标 tint 颜色。
+         * 背景统一白色，仅通过图标颜色区分文件格式。
+         */
+        fun getFileTypeVisuals(fileType: String): Pair<Int, ColorStateList> {
+            val (iconRes, colorHex) = when (fileType.lowercase()) {
+                "md", "markdown" -> R.drawable.ic_file_md to "#C4A69A"
+                "txt", "text" -> R.drawable.ic_file_txt to "#7BA67B"
+                "json" -> R.drawable.ic_file_json to "#7986CB"
+                "csv" -> R.drawable.ic_file_csv to "#B8A04A"
+                "xml", "html", "htm" -> R.drawable.ic_file_markup to "#9575CD"
                 "kt", "java", "py", "js", "ts", "c", "cpp", "go", "rs", "swift" ->
-                    R.drawable.ic_file_code to R.drawable.bg_file_card_code
-                else -> R.drawable.ic_file to R.drawable.bg_file_card_default
+                    R.drawable.ic_file_code to "#4DB6AC"
+                else -> R.drawable.ic_file to "#9E9E9E"
             }
+            return iconRes to ColorStateList.valueOf(android.graphics.Color.parseColor(colorHex))
         }
 
         fun formatFileSize(bytes: Long): String {
@@ -96,6 +123,17 @@ class FileMessageViewHolder(
             } else {
                 fileName
             }
+        }
+
+        /**
+         * 判断文件路径是否指向脚本产物目录(`filesDir/scripts-output/`)下的文件。
+         * 用 substring 检查简单可靠,不需要 Context。
+         */
+        private fun isScriptOutputArtifact(filePath: String): Boolean {
+            if (filePath.isBlank()) return false
+            val normalized = filePath.replace('\\', '/')
+            return normalized.contains("/${ObservationEnricher.ARTIFACT_DIR}/") ||
+                normalized.endsWith("/${ObservationEnricher.ARTIFACT_DIR}")
         }
     }
 }

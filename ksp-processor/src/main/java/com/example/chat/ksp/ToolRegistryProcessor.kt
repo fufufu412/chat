@@ -18,7 +18,8 @@ import com.squareup.kotlinpoet.ksp.writeTo
  * 自动生成 GeneratedToolRegistry，包含：
  * 1. methodToClass: 方法名→工具类名映射
  * 2. displayInfo: 方法名→灵动岛展示信息映射
- * 3. getToolDefinitionsJson(): LLM 工具 JSON Schema
+ * 3. paramDisplayInfo: 方法名→参数展示信息映射
+ * 4. getToolDefinitionsJson(): LLM 工具 JSON Schema
  */
 class ToolRegistryProcessor(
     private val codeGenerator: CodeGenerator,
@@ -73,7 +74,8 @@ class ToolRegistryProcessor(
         val title: String,          // 灵动岛标题
         val description: String,    // LLM 描述
         val category: String,       // 最终分类（方法级 > 类级）
-        val params: List<ToolParamInfo>
+        val params: List<ToolParamInfo>,
+        val mcpAppUri: String       // MCP App UI 资源 URI（空 = 不触发）
     )
 
     private data class ToolParamInfo(
@@ -125,7 +127,8 @@ class ToolRegistryProcessor(
             title = methodAnno.title,
             description = methodAnno.description,
             category = category,
-            params = params
+            params = params,
+            mcpAppUri = methodAnno.mcpAppUri
         )
     }
 
@@ -191,18 +194,37 @@ class ToolRegistryProcessor(
             .primaryConstructor(
                 FunSpec.constructorBuilder()
                     .addParameter("title", String::class)
+                    .addParameter("description", String::class)
                     .addParameter("category", String::class)
                     .build()
             )
             .addProperty(PropertySpec.builder("title", String::class).initializer("title").build())
+            .addProperty(PropertySpec.builder("description", String::class).initializer("description").build())
             .addProperty(PropertySpec.builder("category", String::class).initializer("category").build())
             .build()
 
+        val paramDisplayEntryClass = TypeSpec.classBuilder("ParamDisplayEntry")
+            .addModifiers(KModifier.DATA)
+            .primaryConstructor(
+                FunSpec.constructorBuilder()
+                    .addParameter("name", String::class)
+                    .addParameter("description", String::class)
+                    .addParameter("jsonType", String::class)
+                    .build()
+            )
+            .addProperty(PropertySpec.builder("name", String::class).initializer("name").build())
+            .addProperty(PropertySpec.builder("description", String::class).initializer("description").build())
+            .addProperty(PropertySpec.builder("jsonType", String::class).initializer("jsonType").build())
+            .build()
+
         return TypeSpec.objectBuilder("GeneratedToolRegistry")
-            .addKdoc("KSP 自动生成 - 请勿手动修改\n\n包含工具方法→类映射、灵动岛展示信息、LLM JSON Schema")
+            .addKdoc("KSP 自动生成 - 请勿手动修改\n\n包含工具方法→类映射、灵动岛展示信息、参数展示信息、LLM JSON Schema")
             .addType(displayEntryClass)
+            .addType(paramDisplayEntryClass)
             .addProperty(buildMethodToClassProperty(allMethods))
             .addProperty(buildDisplayInfoProperty(allMethods))
+            .addProperty(buildParamDisplayInfoProperty(allMethods))
+            .addProperty(buildMcpAppUriProperty(allMethods))
             .addFunction(buildToolDefinitionsJsonFunction(allMethods))
             .build()
     }
@@ -233,11 +255,76 @@ class ToolRegistryProcessor(
         val displayEntryType = ClassName("com.example.chat.generated", "GeneratedToolRegistry", "DisplayEntry")
         val mapType = Map::class.asClassName().parameterizedBy(String::class.asClassName(), displayEntryType)
 
-        val entries = allMethods.joinToString(",\n        ") { (_, method) ->
-            "\"${method.methodName}\" to DisplayEntry(\"${escapeString(method.title)}\", \"${escapeString(method.category)}\")"
+        val initializer = CodeBlock.builder()
+            .add("mapOf(\n")
+        allMethods.forEachIndexed { index, (_, method) ->
+            val suffix = if (index < allMethods.size - 1) "," else ""
+            initializer.add(
+                "    %S to %T(%S, %S, %S)$suffix\n",
+                method.methodName,
+                displayEntryType,
+                method.title,
+                method.description,
+                method.category
+            )
         }
+        initializer.add(")")
 
         return PropertySpec.builder("displayInfo", mapType)
+            .initializer(initializer.build())
+            .build()
+    }
+
+    /**
+     * 生成 paramDisplayInfo 映射
+     */
+    private fun buildParamDisplayInfoProperty(
+        allMethods: List<Pair<String, ToolMethodInfo>>
+    ): PropertySpec {
+        val paramDisplayEntryType = ClassName("com.example.chat.generated", "GeneratedToolRegistry", "ParamDisplayEntry")
+        val listType = List::class.asClassName().parameterizedBy(paramDisplayEntryType)
+        val mapType = Map::class.asClassName().parameterizedBy(String::class.asClassName(), listType)
+
+        val initializer = CodeBlock.builder()
+            .add("mapOf(\n")
+        allMethods.forEachIndexed { index, (_, method) ->
+            val suffix = if (index < allMethods.size - 1) "," else ""
+            initializer.add("    %S to listOf(", method.methodName)
+            method.params.forEachIndexed { pIndex, param ->
+                val pSuffix = if (pIndex < method.params.size - 1) ", " else ""
+                initializer.add(
+                    "%T(%S, %S, %S)$pSuffix",
+                    paramDisplayEntryType,
+                    param.name,
+                    param.description,
+                    param.jsonType
+                )
+            }
+            initializer.add(")$suffix\n")
+        }
+        initializer.add(")")
+
+        return PropertySpec.builder("paramDisplayInfo", mapType)
+            .initializer(initializer.build())
+            .build()
+    }
+
+    /**
+     * 生成 mcpAppUri 映射（方法名 → MCP App UI 资源 URI）
+     * 仅包含声明了 mcpAppUri 的方法，空字符串不包含
+     */
+    private fun buildMcpAppUriProperty(
+        allMethods: List<Pair<String, ToolMethodInfo>>
+    ): PropertySpec {
+        val mapType = Map::class.asClassName().parameterizedBy(String::class.asClassName(), String::class.asClassName())
+
+        val entries = allMethods
+            .filter { (_, method) -> method.mcpAppUri.isNotEmpty() }
+            .joinToString(",\n        ") { (_, method) ->
+                "\"${method.methodName}\" to \"${method.mcpAppUri}\""
+            }
+
+        return PropertySpec.builder("mcpAppUri", mapType)
             .initializer("mapOf(\n        $entries\n    )")
             .build()
     }
@@ -309,10 +396,6 @@ class ToolRegistryProcessor(
     }
 
     // ===================== 转义辅助 =====================
-
-    private fun escapeString(s: String): String {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"")
-    }
 
     private fun escapeJson(s: String): String {
         return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")

@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- item_message_voice.xml - 与单行文本消息高度一致 -->
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -7,19 +6,18 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingHorizontal="12dp"
-    android:paddingVertical="6dp">
+    android:paddingVertical="8dp">
 
-    <!-- 时间戳 - 与 Bot 消息一致的样式 -->
+    <!-- Time - subtle design -->
     <TextView
         android:id="@+id/textTime"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="6dp"
-        android:background="@drawable/bg_timestamp"
-        android:fontFamily="sans-serif-medium"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        android:textColor="#8A8A8A"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="12dp"
+        android:fontFamily="sans-serif"
+        android:paddingHorizontal="10dp"
+        android:textColor="#B0B0B0"
         android:textSize="11sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
@@ -28,40 +26,31 @@
         tools:text="12:34"
         tools:visibility="visible"/>
 
-    <!-- Bot 头像容器 - 与 Bot 消息一致的尺寸 -->
-    <FrameLayout
-        android:id="@+id/avatarContainer"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/miku_avatar_modern"
+    <!-- Bot Avatar - Rounded rectangle clip -->
+    <ImageView
+        android:id="@+id/imageBotAvatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="2dp"
+        android:scaleType="centerCrop"
+        android:src="@drawable/icon"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textTime">
+        app:layout_constraintTop_toBottomOf="@id/textTime"
+        tools:ignore="ContentDescription" />
 
-        <ImageView
-            android:id="@+id/imageBotAvatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="center"
-            android:src="@drawable/icon"
-            android:scaleType="centerCrop"
-            tools:ignore="ContentDescription"/>
-    </FrameLayout>
-
-    <!-- 语音消息容器 - 适中尺寸 -->
+    <!-- Voice Container -->
     <FrameLayout
         android:id="@+id/voiceContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
-        android:layout_marginTop="8dp"
         android:layout_marginEnd="60dp"
         android:background="@drawable/miku_bubble_bot"
         android:minWidth="100dp"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="12dp"
+        android:paddingVertical="10dp"
         app:layout_constraintTop_toBottomOf="@id/textTime"
-        app:layout_constraintStart_toEndOf="@id/avatarContainer"
+        app:layout_constraintStart_toEndOf="@id/imageBotAvatar"
         app:layout_constrainedWidth="true">
 
         <LinearLayout
@@ -71,52 +60,30 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <!-- 声波图标组 -->
             <LinearLayout
                 android:id="@+id/waveContainer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/wave1"
-                    android:layout_width="5dp"
-                    android:layout_height="14dp"
-                    android:src="@drawable/ic_voice_wave_small"
-                    android:alpha="0.6"/>
-
-                <ImageView
-                    android:id="@+id/wave2"
-                    android:layout_width="5dp"
-                    android:layout_height="18dp"
-                    android:layout_marginStart="2dp"
-                    android:src="@drawable/ic_voice_wave_medium"
-                    android:alpha="0.8"/>
-
-                <ImageView
-                    android:id="@+id/wave3"
-                    android:layout_width="5dp"
-                    android:layout_height="22dp"
-                    android:layout_marginStart="2dp"
-                    android:src="@drawable/ic_voice_wave_large"
-                    android:alpha="1.0"/>
+                <ImageView android:id="@+id/wave1" android:layout_width="5dp" android:layout_height="12dp" android:src="@drawable/ic_voice_wave_small" android:alpha="0.6"/>
+                <ImageView android:id="@+id/wave2" android:layout_width="5dp" android:layout_height="16dp" android:layout_marginStart="2dp" android:src="@drawable/ic_voice_wave_medium" android:alpha="0.8"/>
+                <ImageView android:id="@+id/wave3" android:layout_width="5dp" android:layout_height="20dp" android:layout_marginStart="2dp" android:src="@drawable/ic_voice_wave_large" android:alpha="1.0"/>
             </LinearLayout>
 
-            <!-- 时长显示 -->
             <TextView
                 android:id="@+id/textDuration"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif"
                 android:textColor="@color/miku_text"
                 android:textSize="15sp"
-                tools:text="01:23"/>
+                tools:text="12\"/>
         </LinearLayout>
     </FrameLayout>
 
-    <!-- 长按显示的文本覆盖层 - 显示在语音气泡下方 -->
+    <!-- Transcription Overlay -->
     <LinearLayout
         android:id="@+id/textOverlay"
         android:layout_width="0dp"
@@ -129,19 +96,9 @@
         android:padding="12dp"
         android:visibility="gone"
         app:layout_constraintTop_toBottomOf="@id/voiceContainer"
-        app:layout_constraintStart_toEndOf="@id/avatarContainer"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintWidth_max="280dp">
-
-        <TextView
-            android:id="@+id/textContent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif"
-            android:lineSpacingExtra="4dp"
-            android:textColor="@color/miku_text"
-            android:textSize="15sp"
-            tools:text="这是语音消息对应的文本内容"/>
+        app:layout_constraintStart_toEndOf="@id/imageBotAvatar"
+        app:layout_constraintEnd_toEndOf="parent">
+        <TextView android:id="@+id/textContent" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif" android:lineSpacingExtra="3dp" android:textColor="@color/miku_text" android:textSize="14sp" tools:text="Voice transcription goes here..."/>
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

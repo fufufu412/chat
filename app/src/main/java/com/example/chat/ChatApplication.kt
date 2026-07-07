@@ -9,9 +9,12 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsWebViewPool
+import com.example.chat.core.llm.PromptCacheController
+import com.example.chat.core.role.ModelContextWindowMap
 import com.example.chat.core.role.RoleManager
 import com.example.chat.core.task.TaskRuleManager
 import com.example.chat.infra.cli.security.UITreeSecurityFilter
+import com.example.chat.infra.config.RemoteTextLoader
 import com.example.chat.infra.notification.NotificationHelper
 import com.example.chat.infra.scheduler.executor.AIAgentItineraryGenerator
 import com.example.chat.infra.scheduler.trigger.DailyItineraryScheduler
@@ -40,6 +43,26 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
     // A-01: 注入 MCPManager，使用 ProcessLifecycleOwner 监听生命周期
     @Inject
     lateinit var mcpManager: MCPManager
+
+    // 进程内 MCP Server：让本地工具复用 MCP App 渲染管线
+    @Inject
+    lateinit var localMCPServer: com.example.chat.core.protocol.local.LocalMCPServer
+
+    // 远程文本加载器（Nacos + assets 兜底通道）
+    @Inject
+    lateinit var remoteTextLoader: RemoteTextLoader
+
+    // 配置管理器
+    @Inject
+    lateinit var configManager: com.example.chat.infra.config.ConfigManager
+
+    // P1 协议化重构:产物清理工(启动时清理过期产物)
+    @Inject
+    lateinit var artifactJanitor: com.example.chat.core.agent.artifact.ArtifactJanitor
+
+    // 迭代 2 可观测性:Prompt cache 控制器,启动时打印 cache 策略
+    @Inject
+    lateinit var promptCacheController: PromptCacheController
 
     override val taskRuleManager: TaskRuleManager
         get() = _taskRuleManager
@@ -91,13 +114,38 @@ class ChatApplication : Application(), TaskManagerHolder, AIAgentItineraryHolder
         super.onCreate()
         appContext = this
 
+        // [早期] 引导 NacosConfig：从 assets/config.yaml 读取连接信息，注入到 RemoteTextLoader
+        // 让后续的 ModelContextWindowMap.init 第一次加载就能走 Nacos，避免 fallback 噪音日志
+        // （毫秒级，仅本地 IO，不阻塞启动）
+        configManager.bootstrapNacosConfig()
+
+        // 加载模型上下文窗口配置（Nacos 优先 → cache → assets 三级 fallback）
+        // 此时 NacosConfig 已就绪，第一次加载可直接走 Nacos
+        ModelContextWindowMap.init(this, remoteTextLoader)
+
         UITreeSecurityFilter.init(this)
+
+        // 初始化危险操作授权存储（"今天内不再询问"功能）
+        com.example.chat.infra.cli.security.AuthorizationGrantStore.init(this)
 
         // 预热 WebView 池，减少首次加载延迟
         MCPAppsWebViewPool.warmUp(this)
 
+        // 注册进程内 MCP Server（必须在 MCPManager 任何调用之前完成）
+        mcpManager.registerLocalMCPServer(localMCPServer)
+
         // Create notification channels
         NotificationHelper.createNotificationChannels(this)
+        // P1 协议化重构:启动时清理过期产物
+        runCatching { artifactJanitor.cleanup() }
+            .onFailure { android.util.Log.w("ChatApplication", "artifact janitor cleanup 失败: ${it.message}") }
+
+        // 迭代 2 可观测性:启动时打印 prompt cache 策略
+        // 用户切换 provider 后可在 logcat 中确认 cache_control 是否生效
+        runCatching {
+            val currentProvider = com.example.chat.infra.storage.PreferencesStorage(this).currentProvider
+            promptCacheController.logConfig(currentProvider)
+        }.onFailure { android.util.Log.w("ChatApplication", "log cache config 失败: ${it.message}") }
         // Start background service for persistent operation
         _serviceManager.startService()
         // Start fitness notification service

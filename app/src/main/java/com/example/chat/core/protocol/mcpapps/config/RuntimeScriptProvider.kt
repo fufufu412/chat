@@ -2,6 +2,8 @@ package com.example.chat.core.protocol.mcpapps.config
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * MCP Apps Runtime 脚本提供器
@@ -20,11 +22,12 @@ object RuntimeScriptProvider {
     private var cachedScript: String? = null
 
     /**
-     * 获取 Runtime 脚本
-     * 首次调用时从 assets 读取并缓存，后续直接返回
+     * 获取 Runtime 脚本（suspend，IO 移到 IO 线程）
+     * 首次调用时从 assets 读取并缓存，后续直接返回缓存值（同步读 volatile）
      */
-    fun get(context: Context): String {
-        return cachedScript ?: synchronized(this) {
+    suspend fun get(context: Context): String {
+        cachedScript?.let { return it }
+        return withContext(Dispatchers.IO) {
             cachedScript ?: run {
                 val script = try {
                     context.assets.open(RUNTIME_JS_PATH)

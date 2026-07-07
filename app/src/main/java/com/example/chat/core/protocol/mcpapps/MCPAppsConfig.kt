@@ -32,7 +32,7 @@ object MCPAppsConfig {
 
     // ============ Runtime 脚本 ============
 
-    fun getRuntimeScript(context: Context): String = RuntimeScriptProvider.get(context)
+    suspend fun getRuntimeScript(context: Context): String = RuntimeScriptProvider.get(context)
 
     fun originForInstance(instanceId: String): String = RuntimeScriptProvider.originForInstance(instanceId)
 
@@ -48,7 +48,7 @@ object MCPAppsConfig {
 
     // ============ HTML 包装 ============
 
-    fun wrapHTMLContent(
+    suspend fun wrapHTMLContent(
         html: String,
         context: Context,
         baseUrl: String = "about:blank",

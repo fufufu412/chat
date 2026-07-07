@@ -75,17 +75,23 @@ class MCPAppsUICache {
     /**
      * 生成缓存 Key
      *
-     * 缓存 key 只包含 serverId + uiUri，不含 instanceId。
-     * 因为 HTML 内容由 serverId + uiUri 唯一决定，instanceId 只用于
-     * localStorage 隔离（loadDataWithBaseURL 的 origin），不影响 HTML 内容。
-     * 这样同一 App 的 HTML 可以跨消息实例共享缓存，避免重复请求服务器。
+     * P1-5 修复：key 必须包含 instanceId
+     *
+     * 旧版问题：key 只用 serverId + uiUri，导致多 instance 共享同一缓存条目。
+     * 后果：HTML 中嵌入的 per-instance `__MCP_APPS_ORIGIN__` 占位符在第一次
+     * wrap 时被替换并缓存；后续 instance 取到同一 HTML，origin 不再是 per-instance，
+     * WebView localStorage 隔离失效（跨 instance 数据竞争）。
+     *
+     * 修复：把 instanceId 加入 key，确保每个 MCP App 实例有独立的缓存条目，
+     * 各自维护自己的 per-instance origin。cache 命中率下降但正确性优先。
      *
      * @param serverId MCP 服务器 ID
      * @param uiUri UI 资源 URI
-     * @param instanceId 实例 ID（已忽略，保留参数兼容性）
+     * @param instanceId 实例 ID（必填，per-MCP-App 实例唯一）
      */
-    fun generateKey(serverId: String, uiUri: String, @Suppress("UNUSED_PARAMETER") instanceId: String? = null): String {
-        return "$serverId:$uiUri"
+    fun generateKey(serverId: String, uiUri: String, instanceId: String?): String {
+        // instanceId 为 null 时退化为 legacy key（兼容旧调用方，但不再发生）
+        return if (instanceId == null) "$serverId:$uiUri" else "$serverId:$uiUri:$instanceId"
     }
 
     // 正在后台刷新的 key 集合（防止重复触发 stale revalidate）

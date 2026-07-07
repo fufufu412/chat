@@ -1,7 +1,10 @@
 package com.example.chat.ui.role.common
 
 import android.app.Dialog
+import android.graphics.Outline
+import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.example.chat.R
@@ -23,6 +26,22 @@ class ContactsAdapter(
     private val onRoleClick: (BotRole) -> Unit,
     private val onOfficialAccountClick: (ContactListItem.OfficialAccount) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+    companion object {
+        // 头像圆角半径（dp）
+        private const val AVATAR_CORNER_RADIUS_DP = 8
+
+        // 给 ImageView 应用圆角矩形轮廓（兼容 Coil.load / setImageResource 加载的图）
+        private fun applyRoundedRectOutline(view: View) {
+            view.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, outline: Outline) {
+                    val radius = AVATAR_CORNER_RADIUS_DP * v.resources.displayMetrics.density
+                    outline.setRoundRect(0, 0, v.width, v.height, radius)
+                }
+            }
+            view.clipToOutline = true
+        }
+    }
 
     private val viewTypeHeader = 0
     private val viewTypeContact = 1
@@ -89,6 +108,11 @@ class ContactsAdapter(
         private val binding: ItemContactBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        init {
+            // 头像显示为圆角矩形
+            applyRoundedRectOutline(binding.imageAvatar)
+        }
+
         private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
         private var currentRole: BotRole? = null
 
@@ -102,6 +126,17 @@ class ContactsAdapter(
                 if (!draftText.isNullOrBlank()) {
                     binding.textLatestMessage.text = "[草稿] $draftText"
                     binding.textLatestMessage.setTextColor(binding.root.context.getColor(R.color.miku_primary))
+                } else if (item.isLatestMessageRevoked) {
+                    // 撤回消息显示
+                    // Sender 枚举存储为字符串 "USER" 或 "BOT"
+                    val revokeText = if (item.latestMessageSender == "USER") {
+                        "你撤回了一条消息"
+                    } else {
+                        "${role.name}撤回了一条消息"
+                    }
+                    android.util.Log.d("ContactsAdapter", "Revoked message: sender=${item.latestMessageSender}, revokeText=$revokeText")
+                    binding.textLatestMessage.text = revokeText
+                    binding.textLatestMessage.setTextColor(binding.root.context.getColor(R.color.miku_text_secondary))
                 } else {
                     val previewText = when (item.latestMessageType) {
                         "EMOJI" -> "[表情] ${item.latestMessage ?: ""}"
@@ -190,6 +225,11 @@ class ContactsAdapter(
         private val binding: ItemContactBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        init {
+            // 头像显示为圆角矩形
+            applyRoundedRectOutline(binding.imageAvatar)
+        }
+
         fun bind(item: ContactListItem.OfficialAccount) {
             binding.textContactName.text = item.name
 
@@ -210,6 +250,14 @@ class ContactsAdapter(
                         binding.textLatestMessage.text = ""
                     }
                     binding.imageAvatar.setImageResource(R.drawable.ic_directions_run)
+                }
+                ContactListItem.AccountType.AGENT -> {
+                    if (item.showPreview) {
+                        binding.textLatestMessage.text = "AI Agent 智能体"
+                    } else {
+                        binding.textLatestMessage.text = ""
+                    }
+                    binding.imageAvatar.setImageResource(R.drawable.ic_agent)
                 }
             }
 

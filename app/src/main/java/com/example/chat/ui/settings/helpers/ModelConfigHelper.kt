@@ -1,14 +1,14 @@
 package com.example.chat.ui.settings.helpers
 
+import android.annotation.SuppressLint
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import com.example.chat.R
 import com.example.chat.databinding.ActivitySettingsBinding
 import com.example.chat.infra.llm.LLMProviderFactory
 import com.example.chat.infra.llm.ProviderInfo
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.components.ModernDialogHelper
+import com.example.chat.ui.common.ToastTop
 
 /**
  * 模型配置管理 Helper
@@ -24,11 +24,6 @@ class ModelConfigHelper(
     private var currentProvider: String = "openai"
     private var currentBaseUrl: String = ""
     private var currentModelId: String = ""
-
-    // 情感识别模型配置
-    private var emotionProvider: String = "openai"
-    private var emotionBaseUrl: String = ""
-    private var emotionModelId: String = ""
 
     // 行程解析模型配置
     private var itineraryProvider: String = "doubao"
@@ -50,7 +45,6 @@ class ModelConfigHelper(
      */
     fun loadSettings() {
         loadMainModelSettings()
-        loadEmotionSettings()
         loadItinerarySettings()
         loadImageGenerationSettings()
         loadVisionSettings()
@@ -59,6 +53,7 @@ class ModelConfigHelper(
     /**
      * 显示提供商选择弹窗
      */
+    @SuppressLint("SetTextI18n")
     fun showProviderSelectionDialog() {
         val providers = LLMProviderFactory.supportedProviders()
 
@@ -87,6 +82,7 @@ class ModelConfigHelper(
     /**
      * 显示主模型配置弹窗
      */
+    @SuppressLint("SetTextI18n")
     fun showModelConfigDialog() {
         val existingApiKey = secureStorage.getModelApiKey(currentProvider)
             ?: secureStorage.getApiKey()
@@ -113,31 +109,6 @@ class ModelConfigHelper(
 
             binding.textCurrentModel.text = "$newModelId @ $newBaseUrl"
             showToast("模型配置已保存")
-        }
-    }
-
-    /**
-     * 显示情感识别模型配置弹窗
-     */
-    fun showEmotionLLMConfigDialog() {
-        val providers = LLMProviderFactory.supportedProviders()
-
-        ModernDialogHelper.showProviderDialog(
-            context = activity,
-            title = "选择情感识别提供商",
-            providers = providers
-        ) { selected ->
-            emotionProvider = selected.id
-            val savedConfig = secureStorage.getEmotionModelConfig()
-            if (savedConfig != null && savedConfig.provider == selected.id) {
-                emotionBaseUrl = savedConfig.baseUrl
-                emotionModelId = savedConfig.modelId
-            } else {
-                emotionBaseUrl = selected.defaultBaseUrl
-                emotionModelId = getDefaultModelId(selected.id)
-            }
-
-            showEmotionModelConfigDialog()
         }
     }
 
@@ -208,6 +179,7 @@ class ModelConfigHelper(
     /**
      * 显示图片生成模型参数配置弹窗
      */
+    @SuppressLint("SetTextI18n")
     private fun showImageGenModelConfigDialog(provider: ProviderInfo) {
         val existingApiKey = secureStorage.getModelApiKey(imageGenProvider)
             ?: secureStorage.getApiKey()
@@ -256,6 +228,7 @@ class ModelConfigHelper(
 
     // ==================== 私有方法 ====================
 
+    @SuppressLint("SetTextI18n")
     private fun loadMainModelSettings() {
         currentProvider = preferencesStorage.currentProvider
         currentBaseUrl = preferencesStorage.currentBaseUrl ?: getDefaultBaseUrl(currentProvider)
@@ -264,21 +237,7 @@ class ModelConfigHelper(
         binding.textCurrentModel.text = "$currentModelId @ ${getProviderDisplayName(currentProvider)}"
     }
 
-    private fun loadEmotionSettings() {
-        val config = secureStorage.getEmotionModelConfig()
-        if (config != null) {
-            emotionProvider = config.provider
-            emotionBaseUrl = config.baseUrl
-            emotionModelId = config.modelId
-            binding.textEmotionProvider.text = "${config.modelId} @ ${config.provider}"
-        } else {
-            emotionProvider = "openai"
-            emotionBaseUrl = getDefaultBaseUrl(emotionProvider)
-            emotionModelId = getDefaultModelId(emotionProvider)
-            binding.textEmotionProvider.text = emotionModelId
-        }
-    }
-
+    @SuppressLint("SetTextI18n")
     private fun loadItinerarySettings() {
         val config = secureStorage.getItineraryModelConfig()
         if (config != null) {
@@ -294,6 +253,7 @@ class ModelConfigHelper(
         }
     }
 
+    @SuppressLint("SetTextI18n")
     private fun loadVisionSettings() {
         val config = secureStorage.getVisionModelConfig()
         if (config != null) {
@@ -309,6 +269,7 @@ class ModelConfigHelper(
         }
     }
 
+    @SuppressLint("SetTextI18n")
     private fun loadImageGenerationSettings() {
         val config = secureStorage.getImageGenModelConfig()
         if (config != null) {
@@ -329,27 +290,7 @@ class ModelConfigHelper(
         }
     }
 
-    private fun showEmotionModelConfigDialog() {
-        val existingApiKey = secureStorage.getModelApiKey(emotionProvider)
-            ?: secureStorage.getApiKey()
-
-        ModernDialogHelper.showModelConfigDialog(
-            context = activity,
-            title = "情感识别模型配置",
-            baseUrl = emotionBaseUrl,
-            modelId = emotionModelId,
-            apiKey = existingApiKey ?: ""
-        ) { newBaseUrl, newModelId, newApiKey ->
-            secureStorage.storeEmotionModelConfig(emotionProvider, newApiKey, newBaseUrl, newModelId)
-
-            emotionBaseUrl = newBaseUrl
-            emotionModelId = newModelId
-
-            binding.textEmotionProvider.text = "$newModelId @ $emotionProvider"
-            showToast("情感识别模型配置已保存")
-        }
-    }
-
+    @SuppressLint("SetTextI18n")
     private fun showVisionModelConfigDialog() {
         val existingApiKey = secureStorage.getModelApiKey(visionProvider)
             ?: secureStorage.getApiKey()
@@ -371,6 +312,7 @@ class ModelConfigHelper(
         }
     }
 
+    @SuppressLint("SetTextI18n")
     private fun showItineraryModelConfigDialog() {
         val existingApiKey = secureStorage.getModelApiKey(itineraryProvider)
             ?: secureStorage.getApiKey()
@@ -422,6 +364,6 @@ class ModelConfigHelper(
     }
 
     private fun showToast(message: String) {
-        android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_SHORT).show()
+        ToastTop.show(activity.findViewById(android.R.id.content), message)
     }
 }

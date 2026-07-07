@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginVertical="3dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingVertical="2dp">
+
+    <!-- 日期前缀（莫兰迪灰蓝底色） -->
+    <TextView
+        android:id="@+id/textBulletDate"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/settings_card_bg"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="1dp"
+        android:text="2026-06-19"
+        android:textColor="#9AA8B1"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
+    <!-- bullet 文本 -->
+    <TextView
+        android:id="@+id/textBulletContent"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp" />
+
+    <!-- 编辑按钮（莫兰迪绿灰） -->
+    <ImageView
+        android:id="@+id/btnEditBullet"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_marginStart="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="编辑"
+        android:padding="2dp"
+        android:src="@drawable/ic_edit"
+        app:tint="#8DA68C" />
+
+    <!-- 删除按钮（莫兰迪粉） -->
+    <ImageView
+        android:id="@+id/btnDeleteBullet"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="删除"
+        android:padding="2dp"
+        android:src="@drawable/ic_delete"
+        app:tint="#C09B9B" />
+
+</LinearLayout>

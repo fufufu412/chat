@@ -101,6 +101,10 @@ class DefaultMessageManager @Inject constructor(
             if (message.mcpAppTtlExpiresAt > 0) {
                 metadataMap["mcpAppTtlExpiresAt"] = message.mcpAppTtlExpiresAt.toString()
             }
+            // 保存撤回状态
+            if (message.isRevoked) {
+                metadataMap["isRevoked"] = "true"
+            }
             val metadata = if (metadataMap.isNotEmpty()) {
                 gson.toJson(metadataMap)
             } else null
@@ -151,6 +155,41 @@ class DefaultMessageManager @Inject constructor(
             Log.d(TAG, "Updated TTL for message $messageId to $ttlExpiresAt")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update message TTL: ${e.message}")
+        }
+    }
+
+    /**
+     * 更新消息撤回状态
+     * 只更新 metadata 中的 isRevoked 字段
+     */
+    override suspend fun updateMessageRevoked(messageId: String, isRevoked: Boolean) {
+        try {
+            val existingMessage = messageDao.getMessageById(messageId) ?: run {
+                Log.w(TAG, "Message not found for revoke: $messageId")
+                return
+            }
+
+            // 解析现有 metadata
+            val metadataMap = if (existingMessage.metadataJson != null) {
+                gson.fromJson(existingMessage.metadataJson, mutableMapOf<String, String>().javaClass)
+            } else {
+                mutableMapOf()
+            }
+
+            // 更新撤回状态
+            if (isRevoked) {
+                metadataMap["isRevoked"] = "true"
+            } else {
+                metadataMap.remove("isRevoked")
+            }
+
+            // 保存更新后的消息
+            messageDao.updateMessage(
+                existingMessage.copy(metadataJson = gson.toJson(metadataMap))
+            )
+            Log.d(TAG, "Updated revoke status for message $messageId to $isRevoked")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update message revoke: ${e.message}")
         }
     }
 
@@ -206,56 +245,6 @@ class DefaultMessageManager @Inject constructor(
                 timestamp = System.currentTimeMillis()
             )
         }
-    }
-
-    /**
-     * 将文本按句子分割
-     * 仅对 。！？ 和省略号（…、...）进行分句
-     */
-    override fun splitIntoSentences(text: String): List<String> {
-        if (text.isBlank()) return emptyList()
-
-        val sentences = mutableListOf<String>()
-        val singleDelimiters = setOf('。', '！', '？')
-        val chineseEllipsis = '…'
-        val sb = StringBuilder()
-        var i = 0
-
-        while (i < text.length) {
-            val char = text[i]
-
-            // 处理英文省略号 ... - 作为分句符
-            if (char == '.' && i + 2 < text.length && text[i + 1] == '.' && text[i + 2] == '.') {
-                sb.append("...")
-                val sentence = sb.toString().trim()
-                if (sentence.isNotEmpty()) {
-                    sentences.add(sentence)
-                }
-                sb.clear()
-                i += 3
-                continue
-            }
-
-            sb.append(char)
-
-            // 检查是否是分隔符：。！？ 或中文省略号 …
-            if (char in singleDelimiters || char == chineseEllipsis) {
-                val sentence = sb.toString().trim()
-                if (sentence.isNotEmpty()) {
-                    sentences.add(sentence)
-                }
-                sb.clear()
-            }
-            i++
-        }
-
-        // 处理剩余的文本
-        val remaining = sb.toString().trim()
-        if (remaining.isNotEmpty()) {
-            sentences.add(remaining)
-        }
-
-        return sentences
     }
 
     override suspend fun updateSessionTimestamp(sessionId: String, timestamp: Long) {

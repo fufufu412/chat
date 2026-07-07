@@ -5,12 +5,14 @@ import android.os.Bundle
 import android.view.MenuItem
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.chat.R
 import com.example.chat.core.agent.skill.AgentSkillLoader
-import com.example.chat.core.agent.skill.McpSkillGenerator
+import com.example.chat.core.agent.skill.DynamicSkillStore
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.databinding.ActivitySkillsBinding
+import com.example.chat.infra.storage.PreferencesStorage
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -19,6 +21,11 @@ import javax.inject.Inject
  *
  * 展示所有静态（assets/skills/）和动态（MCP 等运行时生成）的 Skill，
  * 支持按类型筛选，点击进入技能详情页。
+ *
+ * 行内操作：
+ * - 点击行 → 详情
+ * - 行右侧 Switch → 启用/禁用（所有 skill 均可切换）
+ * - 长按动态行 → 弹确认删除菜单（仅动态 skill；MCP skill 删除提示下次仍会重建）
  */
 @AndroidEntryPoint
 class SkillsActivity : AppCompatActivity() {
@@ -30,7 +37,10 @@ class SkillsActivity : AppCompatActivity() {
     lateinit var agentSkillLoader: AgentSkillLoader
 
     @Inject
-    lateinit var mcpSkillGenerator: McpSkillGenerator
+    lateinit var dynamicSkillStore: DynamicSkillStore
+
+    @Inject
+    lateinit var preferencesStorage: PreferencesStorage
 
     private var allItems: List<SkillItem> = emptyList()
     private var currentFilter = SkillFilter.ALL
@@ -40,9 +50,19 @@ class SkillsActivity : AppCompatActivity() {
         binding = ActivitySkillsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // 同步持久化的 disabled 集合到 loader 内存态，确保首次进入就生效
+        agentSkillLoader.setDisabledIds(preferencesStorage.disabledSkillIds)
+
         setupToolbar()
         setupRecyclerView()
         setupFilterTabs()
+        loadSkills()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 处理从其他页面（设置/重启）回来后，disabled 集合可能已变；重新拉一次并刷新
+        agentSkillLoader.setDisabledIds(preferencesStorage.disabledSkillIds)
         loadSkills()
     }
 
@@ -56,7 +76,30 @@ class SkillsActivity : AppCompatActivity() {
     }
 
     private fun setupRecyclerView() {
-        adapter = SkillAdapter { entry -> openSkillDetail(entry) }
+        adapter = SkillAdapter(
+            onClick = { entry -> openSkillDetail(entry) },
+            onDisableChange = { entry, disable ->
+                SkillMenuActions.toggleDisable(
+                    context = this,
+                    entry = entry,
+                    disable = disable,
+                    preferencesStorage = preferencesStorage,
+                    agentSkillLoader = agentSkillLoader,
+                )
+                // 同步列表里这一项的 isDisabled 状态（其他项未变，无需全量 reload）
+                updateSingleItemDisabled(entry.skillDir, disable)
+            },
+            onLongClick = { entry ->
+                if (entry.skillDir !in agentSkillLoader.getDynamicIds()) return@SkillAdapter
+                SkillMenuActions.confirmAndDelete(
+                    context = this,
+                    scope = lifecycleScope,
+                    entry = entry,
+                    dynamicSkillStore = dynamicSkillStore,
+                    onDone = { loadSkills() },
+                )
+            },
+        )
         binding.recyclerSkills.layoutManager = LinearLayoutManager(this)
         binding.recyclerSkills.adapter = adapter
     }
@@ -83,17 +126,17 @@ class SkillsActivity : AppCompatActivity() {
     }
 
     private fun loadSkills() {
-        // 进入页面时主动刷新 MCP 动态 skill，确保动态技能立即可见
-        mcpSkillGenerator.refreshMcpSkills()
-
+        // MCP 工具已通过 MCPManager 自动注入到 ToolRegistry，无需生成 mcp_* skill entry
         val dynamicIds = agentSkillLoader.getDynamicIds()
+        val disabledIds = agentSkillLoader.getDisabledIds()
         val entries = agentSkillLoader.loadAllSkillEntries()
             .filter { it.metadata.domain != "system" }
 
         allItems = entries.map { entry ->
             SkillItem(
                 entry = entry,
-                isDynamic = entry.skillDir in dynamicIds
+                isDynamic = entry.skillDir in dynamicIds,
+                isDisabled = entry.skillDir in disabledIds,
             )
         }
 
@@ -118,8 +161,22 @@ class SkillsActivity : AppCompatActivity() {
         val totalCount = allItems.size
         val staticCount = allItems.count { !it.isDynamic }
         val dynamicCount = allItems.count { it.isDynamic }
+        val disabledCount = allItems.count { it.isDisabled }
         binding.textTotalCount.text = "$totalCount 个技能"
-        binding.textStatsDetail.text = "静态: $staticCount · 动态: $dynamicCount"
+        val disabledNote = if (disabledCount > 0) " · 已禁用 $disabledCount" else ""
+        binding.textStatsDetail.text = "静态: $staticCount · 动态: $dynamicCount$disabledNote"
+    }
+
+    /**
+     * 单项 isDisabled 状态变更后，只更新该项避免 DiffUtil 大范围重绘。
+     */
+    private fun updateSingleItemDisabled(skillId: String, disabled: Boolean) {
+        val newList = allItems.map { item ->
+            if (item.entry.skillDir == skillId) item.copy(isDisabled = disabled) else item
+        }
+        allItems = newList
+        updateStats()
+        applyFilter()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

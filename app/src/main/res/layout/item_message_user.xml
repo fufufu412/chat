@@ -5,19 +5,18 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingHorizontal="12dp"
-    android:paddingVertical="6dp">
+    android:paddingVertical="8dp">
 
-    <!-- Time - centered, modern pill style -->
+    <!-- Time - subtle design -->
     <TextView
         android:id="@+id/textTime"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="6dp"
-        android:background="@drawable/bg_timestamp"
-        android:fontFamily="sans-serif-medium"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        android:textColor="#8A8A8A"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="12dp"
+        android:fontFamily="sans-serif"
+        android:paddingHorizontal="10dp"
+        android:textColor="#B0B0B0"
         android:textSize="11sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
@@ -26,167 +25,150 @@
         tools:text="12:34"
         tools:visibility="visible" />
 
-    <!-- User Avatar - Modern style with border, on the right -->
-    <FrameLayout
-        android:id="@+id/userAvatarContainer"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/miku_avatar_modern"
+    <!-- User Avatar - Right side, rounded rectangle clip -->
+    <ImageView
+        android:id="@+id/imageUserAvatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="2dp"
+        android:scaleType="centerCrop"
+        android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textTime">
-
-        <ImageView
-            android:id="@+id/imageUserAvatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="center"
-            android:scaleType="centerCrop"
-            android:visibility="gone"
-            tools:ignore="ContentDescription"
-            tools:src="@drawable/icon"
-            tools:visibility="visible" />
-    </FrameLayout>
-
-    <!-- Message Bubble -->
-    <LinearLayout
-        android:id="@+id/messageBubble"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="8dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/miku_bubble_user"
-        android:orientation="vertical"
-        android:padding="14dp"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
         app:layout_constraintTop_toBottomOf="@id/textTime"
-        app:layout_constraintWidth_max="280dp">
+        tools:ignore="ContentDescription"
+        tools:src="@drawable/icon"
+        tools:visibility="visible" />
 
-        <!-- Text Content -->
-        <TextView
-            android:id="@+id/textMessage"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif"
-            android:lineSpacingExtra="4dp"
-            android:textColor="@color/miku_text"
-            android:textSize="15sp"
-            android:textIsSelectable="true"
-            tools:text="你好，这是用户消息" />
-
-    </LinearLayout>
-
-    <!-- Quote Preview - above bubble, WeChat style -->
+    <!-- Quote Preview - above bubble -->
     <LinearLayout
         android:id="@+id/quotePreviewContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="8dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginEnd="4dp"
         android:layout_marginBottom="4dp"
+        android:layout_marginStart="42dp"
         android:background="@drawable/bg_quote_preview"
-        android:gravity="center_vertical"
         android:orientation="vertical"
         android:paddingHorizontal="10dp"
         android:paddingVertical="6dp"
         android:visibility="gone"
-        android:maxWidth="260dp"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
-        app:layout_constraintTop_toBottomOf="@id/textTime">
+        app:layout_constraintBottom_toTopOf="@id/messageBubble"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintHorizontal_bias="1"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_goneMarginEnd="42dp">
 
         <TextView
             android:id="@+id/textQuoteSender"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:textColor="@color/miku_primary"
-            android:textSize="12sp"
-            android:maxWidth="260dp"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:singleLine="true"
+            android:textColor="@color/miku_primary"
+            android:textSize="11sp"
             tools:text="yuzuki" />
 
         <TextView
             android:id="@+id/textQuoteContent"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:fontFamily="sans-serif"
-            android:textColor="#666666"
-            android:textSize="12sp"
-            android:maxWidth="260dp"
+            android:layout_marginTop="1dp"
             android:ellipsize="end"
+            android:fontFamily="sans-serif"
             android:singleLine="true"
+            android:textColor="#888888"
+            android:textSize="11sp"
             tools:text="引用的消息内容..." />
+    </LinearLayout>
+
+    <!-- Message Bubble -->
+    <LinearLayout
+        android:id="@+id/messageBubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="4dp"
+        android:layout_marginStart="42dp"
+        android:background="@drawable/miku_bubble_user"
+        android:orientation="vertical"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
+        app:layout_constraintHorizontal_bias="1"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/textTime"
+        app:layout_goneMarginEnd="42dp">
+
+        <com.example.chat.ui.components.SelectableTextView
+            android:id="@+id/textMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:lineSpacingExtra="2dp"
+            android:textColor="#3D3D3D"
+            android:textSize="15.5sp"
+            tools:text="你好，这是用户消息" />
 
     </LinearLayout>
 
-    <!-- Image Attachment Indicator - Floating above bubble -->
+    <!-- Image Attachment Indicator - Integrated into layout flow -->
     <LinearLayout
         android:id="@+id/imageAttachmentIndicator"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="56dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginEnd="4dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginStart="42dp"
         android:background="@drawable/miku_image_attachment_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="6dp"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
         android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintBottom_toTopOf="@id/messageBubble">
-
-        <ImageView
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:src="@drawable/ic_image"
-            app:tint="@color/miku_primary"
-            tools:ignore="ContentDescription" />
-
-        <TextView
-            android:id="@+id/textImageName"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:ellipsize="middle"
-            android:fontFamily="sans-serif"
-            android:maxWidth="120dp"
-            android:singleLine="true"
-            android:textColor="@color/miku_primary"
-            android:textSize="12sp"
-            tools:text="image.jpg" />
-
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
+        app:layout_constraintHorizontal_bias="1"
+        app:layout_constraintTop_toBottomOf="@id/messageBubble"
+        app:layout_goneMarginEnd="42dp">
+        <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_image" app:tint="@color/miku_primary" />
+        <TextView android:id="@+id/textImageName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:ellipsize="middle" android:singleLine="true" android:textColor="@color/miku_primary" android:textSize="11sp" tools:text="image.jpg" />
     </LinearLayout>
 
-    <!-- User Image Content - below bubble (single image, for backward compatibility) -->
+    <!-- Multi-Image Container -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerImages"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="4dp"
+        android:layout_marginStart="42dp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
+        app:layout_constraintHorizontal_bias="1"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/messageBubble"
+        app:layout_goneMarginEnd="42dp"
+        tools:visibility="visible" />
+
+    <!-- Legacy single image -->
     <ImageView
         android:id="@+id/imageUserContent"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="4dp"
+        android:layout_marginStart="42dp"
         android:adjustViewBounds="true"
         android:maxWidth="240dp"
         android:maxHeight="240dp"
         android:scaleType="fitCenter"
         android:visibility="gone"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
-        app:layout_constraintTop_toBottomOf="@id/messageBubble"
-        tools:src="@color/miku_secondary"
-        tools:visibility="visible" />
-
-    <!-- Multi-Image Container - RecyclerView for displaying multiple images -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recyclerImages"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:layout_marginEnd="8dp"
-        android:visibility="gone"
-        app:layout_constraintEnd_toStartOf="@id/userAvatarContainer"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintEnd_toStartOf="@id/imageUserAvatar"
+        app:layout_constraintHorizontal_bias="1"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/messageBubble"
-        tools:visibility="visible" />
+        app:layout_goneMarginEnd="42dp" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

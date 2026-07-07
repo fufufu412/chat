@@ -1,0 +1,14 @@
+{
+  "doubao-1.6": 256000,
+  "doubao-1.6-pro": 256000,
+  "doubao-1.6-lite": 256000,
+  "doubao-1.6-vision": 256000,
+  "doubao-1.5-pro-32k": 32768,
+  "doubao-1.5-pro-256k": 262144,
+  "doubao-1.5-lite-32k": 32768,
+  "doubao-1.5-lite-128k": 131072,
+  "doubao-pro-32k": 32768,
+  "doubao-pro-128k": 131072,
+  "doubao-lite-32k": 32768,
+  "doubao-lite-128k": 131072
+}

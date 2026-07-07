@@ -1,0 +1,71 @@
+{
+  "react": {
+    "maxSteps": 25,
+    "minSteps": 2,
+    "stalledStepLimit": 5,
+    "finishConfidenceThreshold": 0.92
+  },
+  "tool": {
+    "defaultTimeoutMs": 60000,
+    "longTimeoutMs": 120000,
+    "deviceActionDelayMs": 200
+  },
+  "reflector": {
+    "maxTracePerKey": 8,
+    "maxSkillBodyChars": 4000
+  },
+  "contextBudget": {
+    "contextTokenBudget": 3000,
+    "compressionEnabled": true,
+    "compressionThresholdRatio": 0.50,
+    "compressionTargetRatio": 0.20,
+    "protectLastN": 20,
+    "protectFirstN": 3,
+    "outputReserveTokens": 8000,
+    "systemPromptReserveTokens": 2000,
+    "observation": {
+      "defaultMaxChars": 50000,
+      "heavyMaxChars": 2000,
+      "headRatio": 0.66
+    }
+  },
+  "fileRead": {
+    "contentTruncateChars": 500000,
+    "maxLinesPerChunk": 500,
+    "maxChunkChars": 200000
+  },
+  "parallel": {
+    "enabled": false,
+    "maxConcurrency": 4,
+    "writeConflictDetection": true
+  },
+  "delegation": {
+    "maxDepth": 1,
+    "defaultTimeoutMs": 600000,
+    "maxChildren": 4,
+    "blockedTools": ["delegate_tasks"],
+    "defaultMaxRetries": 0,
+    "defaultFailureStrategy": "PROPAGATE"
+  },
+  "termuxSsh": {
+    "enabled": false,
+    "host": "127.0.0.1",
+    "port": 8022,
+    "user": "root",
+    "keyFile": ".ssh/id_ed25519",
+    "password": ""
+  },
+  "humanAssist": {
+    "timeoutMs": 120000
+  },
+  "tools": {
+    "turnBudgetRatio": 0.20,
+    "readFilePinMaxChars": 2147483647,
+    "outputLimits": {
+      "getUITree": 2000,
+      "getScreenContent": 2000,
+      "screenshot_analyze": 2000,
+      "adb_shell": 2000
+    }
+  }
+}

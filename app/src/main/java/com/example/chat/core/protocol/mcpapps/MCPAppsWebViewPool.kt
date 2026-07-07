@@ -1,6 +1,7 @@
 package com.example.chat.core.protocol.mcpapps
 
 import android.app.ActivityManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.os.Handler
@@ -200,6 +201,44 @@ object MCPAppsWebViewPool {
                 }
             }
             Log.d(TAG, "clear: pool cleared")
+        }
+    }
+
+    /**
+     * P1-1: 响应系统内存压力（按级别渐进释放）
+     *
+     * 与 [clear] 的区别：按压力级别采用不同策略，避免 LOW 级压力就全量清空
+     * 导致后续创建 WebView 必须走慢路径。
+     *
+     * @param level [ComponentCallbacks2.TRIM_MEMORY_*] 常量
+     */
+    fun onTrimMemory(level: Int) {
+        val currentSize = synchronized(lock) { pool.size }
+        if (currentSize == 0) return
+
+        when {
+            // 严重/后台 → 全量清空
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+                Log.w(TAG, "onTrimMemory: CRITICAL/UI_HIDDEN, clearing pool of $currentSize WebViews")
+                clear()
+            }
+            // 中压 → 释放一半
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                val destroyCount = (currentSize + 1) / 2  // 向上取整一半
+                Log.w(TAG, "onTrimMemory: LOW, releasing $destroyCount/$currentSize WebViews")
+                var destroyed = 0
+                synchronized(lock) {
+                    repeat(destroyCount) {
+                        if (pool.isNotEmpty()) {
+                            try { pool.removeFirst().destroy() } catch (_: Exception) {}
+                            destroyed++
+                        }
+                    }
+                }
+                Log.d(TAG, "onTrimMemory: $destroyed WebViews destroyed, ${synchronized(lock) { pool.size }} remaining")
+            }
+            // 轻度 → 不释放（仅在后续 acquire/release 时自然缩减）
         }
     }
 

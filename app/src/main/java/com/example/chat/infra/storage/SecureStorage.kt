@@ -333,6 +333,9 @@ class SecureStorage @Inject constructor(
         private const val KEY_CURRENT_ROLE = "current_role"
         private const val KEY_MOMENTS_BACKGROUND_IMAGE = "moments_background_image"
 
+        // SSH 私钥（加密存储，取代明文 filesDir/.ssh/id_ed25519）
+        private const val KEY_SSH_PRIVATE_KEY = "ssh_private_key"
+
         // 语音唤醒
         private const val KEY_WAKE_WORD_CONFIGS = "wake_word_configs"
         private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
@@ -349,6 +352,28 @@ class SecureStorage @Inject constructor(
 
         // 角色级别的实时语音音色配置
         private const val KEY_ROLE_REALTIME_VOICE_PREFIX = "role_realtime_voice_"
+    }
+
+    // ==================== SSH 私钥（加密存储） ====================
+
+    /**
+     * 加密存储 SSH 私钥内容。
+     * 取代旧方案（明文写入 filesDir/.ssh/id_ed25519），使用 EncryptedSharedPreferences 保护。
+     */
+    fun storeSshPrivateKey(keyContent: String) {
+        encryptedPrefs.edit().putString(KEY_SSH_PRIVATE_KEY, keyContent).apply()
+    }
+
+    /**
+     * 读取加密存储的 SSH 私钥。
+     * @return 私钥明文内容，未配置时返回 null
+     */
+    fun getSshPrivateKey(): String? =
+        encryptedPrefs.getString(KEY_SSH_PRIVATE_KEY, null)
+
+    /** 删除已存储的 SSH 私钥 */
+    fun removeSshPrivateKey() {
+        encryptedPrefs.edit().remove(KEY_SSH_PRIVATE_KEY).apply()
     }
 
     fun clearAll() {
@@ -519,6 +544,13 @@ class PreferencesStorage @Inject constructor(
         Context.MODE_PRIVATE
     )
 
+    /**
+     * 通过 name 获取任意 SharedPreferences 实例(给模块级的二级 prefs 用,如 sshd_stats)。
+     * 供 SshdManager 等独立子系统持久化自己的轻量状态。
+     */
+    fun sharedPreferences(name: String): SharedPreferences =
+        context.getSharedPreferences(name, Context.MODE_PRIVATE)
+
     var currentRoleId: String?
         get() = prefs.getString(KEY_CURRENT_ROLE, null)
         set(value) = prefs.edit().putString(KEY_CURRENT_ROLE, value ?: "default").apply()
@@ -547,14 +579,25 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getFloat(KEY_TEMPERATURE, 0.7f)
         set(value) = prefs.edit().putFloat(KEY_TEMPERATURE, value).apply()
 
-    var maxTokens: Int
-        get() = prefs.getInt(KEY_MAX_TOKENS, 1000)
-        set(value) = prefs.edit().putInt(KEY_MAX_TOKENS, value).apply()
+    /** Planner 单次 LLM 调用最大输出 Token（编排器/子 Agent 统一） */
+    var plannerMaxOutputTokens: Int
+        get() = prefs.getInt(KEY_PLANNER_MAX_OUTPUT_TOKENS, 8000)
+        set(value) = prefs.edit().putInt(KEY_PLANNER_MAX_OUTPUT_TOKENS, value).apply()
 
     // Emotion Recognition Settings
     var emotionRecognitionEnabled: Boolean
         get() = prefs.getBoolean(KEY_EMOTION_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_EMOTION_ENABLED, value).apply()
+
+    /**
+     * Claude Code Agent 工作目录（远端 Windows 路径）
+     *
+     * 在 [com.example.chat.ui.settings.SettingsActivity] 中由用户配置。
+     * 留空时 ClaudeCodeTool 拒绝执行（避免 LLM 幻觉路径）。
+     */
+    var claudeCodeWorkingDir: String?
+        get() = prefs.getString(KEY_CLAUDE_CODE_WORKING_DIR, null)
+        set(value) = prefs.edit().putString(KEY_CLAUDE_CODE_WORKING_DIR, value?.takeIf { it.isNotBlank() }).apply()
 
     var emotionRecognitionProvider: String
         get() = prefs.getString(KEY_EMOTION_PROVIDER, "openai") ?: "openai"
@@ -568,20 +611,10 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_TTS_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
 
-    // maxRecursions 设置 - 工具调用递归上限
-    // 0=干简单活(5), 1=有点难的东东(15), 2=世纪难题(25)
-    var maxRecursionsLevel: Int
-        get() = prefs.getInt(KEY_MAX_RECURSIONS_LEVEL, 1)  // 默认"有点难的东东"
-        set(value) = prefs.edit().putInt(KEY_MAX_RECURSIONS_LEVEL, value).apply()
-
-    fun getMaxRecursions(): Int {
-        return when (maxRecursionsLevel) {
-            0 -> 5    // 干简单活
-            1 -> 15   // 有点难的东东
-            2 -> 25   // 世纪难题（token爆炸）
-            else -> 15
-        }
-    }
+    // Planner 单循环最大迭代步数（Hermes 风格 ReAct 上限，默认 25）
+    var maxIterations: Int
+        get() = prefs.getInt(KEY_MAX_ITERATIONS, 25)
+        set(value) = prefs.edit().putInt(KEY_MAX_ITERATIONS, value).apply()
 
     // 自动发送表情包功能开关
     var autoSendEmojiEnabled: Boolean
@@ -633,10 +666,10 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_AI_DAILY_ITINERARY_ENABLED, value).apply()
 
-    // Token 消耗过高询问开关（FailureDetector 用）
-    var tokenOverflowAskEnabled: Boolean
-        get() = prefs.getBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, true)
-        set(value) = prefs.edit().putBoolean(KEY_TOKEN_OVERFLOW_ASK_ENABLED, value).apply()
+    /** 最近一次 Orchestrator 响应累计 token（持久化，退出界面后恢复） */
+    var orchestratorTokensUsed: Int
+        get() = prefs.getInt(KEY_ORCHESTRATOR_TOKENS_USED, 0)
+        set(value) = prefs.edit().putInt(KEY_ORCHESTRATOR_TOKENS_USED, value).apply()
 
     // 后台自动唤醒悬浮窗开关
     var floatingAutoWakeEnabled: Boolean
@@ -655,7 +688,7 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_STREAM_ENABLED = "stream_enabled"
         private const val KEY_TEMPERATURE = "temperature"
-        private const val KEY_MAX_TOKENS = "max_tokens"
+        private const val KEY_PLANNER_MAX_OUTPUT_TOKENS = "planner_max_output_tokens"
         private const val KEY_SESSION_ID = "session_id"
         private const val KEY_EMOTION_ENABLED = "emotion_enabled"
         private const val KEY_EMOTION_PROVIDER = "emotion_provider"
@@ -665,7 +698,16 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_USER_NICKNAME = "user_nickname"
         private const val KEY_LATEST_NEWS_PREVIEW = "latest_news_preview"
         private const val KEY_LATEST_FITNESS_PREVIEW = "latest_fitness_preview"
-        private const val KEY_MAX_RECURSIONS_LEVEL = "max_recursions_level"
+        private const val KEY_CAG_USER_ID = "cag_user_id"
+        private const val KEY_CAG_DEVICE_ID = "cag_device_id"
+        private const val KEY_CLAUDE_CODE_WORKING_DIR = "claude_code_working_dir"
+        private const val KEY_AGENT_SESSIONS_JSON = "agent_sessions_json"
+        private const val KEY_AGENT_ACTIVE_SESSION_ID = "agent_active_session_id"
+        private const val KEY_AGENT_WORKING_DIR = "agent_working_dir"
+        private const val KEY_AGENT_PERMISSION_MODE = "agent_permission_mode"
+        private const val KEY_AGENT_RECENT_DIRS = "agent_recent_dirs"
+        private const val KEY_AGENT_MESSAGES_JSON = "agent_messages_json"
+        private const val KEY_MAX_ITERATIONS = "max_iterations"
         private const val KEY_AUTO_SEND_EMOJI = "auto_send_emoji"
         private const val KEY_KNOWLEDGE_GRAPH_ENABLED = "knowledge_graph_enabled"
         private const val KEY_LOCAL_TOOL_ENABLED = "local_tool_enabled"
@@ -678,13 +720,68 @@ class PreferencesStorage @Inject constructor(
         private const val KEY_MEMORY_API_BASE_URL = "memory_api_base_url"
         private const val KEY_AI_DAILY_ITINERARY_ENABLED = "ai_daily_itinerary_enabled"
         private const val KEY_FLOATING_AUTO_WAKE_ENABLED = "floating_auto_wake_enabled"
-        private const val KEY_TOKEN_OVERFLOW_ASK_ENABLED = "token_overflow_ask_enabled"
+        private const val KEY_ORCHESTRATOR_TOKENS_USED = "orchestrator_tokens_used"
         // TTS 音频累积配置
         private const val KEY_TTS_AUDIO_ACCUMULATION_ENABLED = "tts_audio_accumulation_enabled"
         private const val KEY_TTS_AUDIO_MAX_RETENTION = "tts_audio_max_retention"
         private const val KEY_UI_TREE_BLACKLIST = "ui_tree_blacklist_apps"
+        private const val KEY_DISABLED_SKILLS = "disabled_skill_ids"
         private const val KEY_TERMUX_MAX_TIMEOUT = "termux_max_timeout_ms"
+        private const val KEY_TERMUX_SSH_ENABLED = "termux_ssh_enabled"
+        private const val KEY_TERMUX_AUTO_RECOVERY_ENABLED = "termux_auto_recovery_enabled"
+        private const val KEY_ASK_USER_TIMEOUT = "ask_user_timeout"
+        private const val KEY_PLANNER_TIMEOUT_MS = "planner_timeout_ms"
+        // readFile 截断配置（user-level，可调）
+        private const val KEY_FILE_READ_CONTENT_MAX = "file_read_content_max_chars"
+        private const val KEY_FILE_READ_CHUNK_LINES = "file_read_chunk_max_lines"
+        private const val KEY_FILE_READ_CHUNK_CHARS = "file_read_chunk_max_chars"
+        // observation 截断配置（user-level，可调）
+        private const val KEY_OBSERVATION_DEFAULT_MAX = "observation_default_max_chars"
+        private const val KEY_OBSERVATION_HEAVY_MAX = "observation_heavy_max_chars"
+        // 上下文压缩配置（user-level，可调）
+        private const val KEY_CONTEXT_COMPRESSION_ENABLED = "context_compression_enabled"
+        private const val KEY_CONTEXT_COMPRESSION_THRESHOLD_RATIO = "context_compression_threshold_ratio"
+        private const val KEY_CONTEXT_COMPRESSION_TARGET_RATIO = "context_compression_target_ratio"
+        private const val KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N = "context_compression_protect_last_n"
+        // ReAct 主循环配置（user-level，可调）
+        private const val KEY_REACT_FINISH_CONFIDENCE = "react_finish_confidence_threshold"
+        private const val KEY_REACT_STALLED_STEP_LIMIT = "react_stalled_step_limit"
+        private const val KEY_REACT_MIN_STEPS = "react_min_steps"
+        // 工具配置（user-level，可调）
+        private const val KEY_TOOL_DEFAULT_TIMEOUT_MS = "tool_default_timeout_ms"
+        private const val KEY_TOOL_LONG_TIMEOUT_MS = "tool_long_timeout_ms"
+        private const val KEY_TOOL_DEVICE_ACTION_DELAY_MS = "tool_device_action_delay_ms"
+        // 反思配置（user-level，可调）
+        private const val KEY_REFLECTOR_MAX_TRACE_PER_KEY = "reflector_max_trace_per_key"
+        private const val KEY_REFLECTOR_MAX_SKILL_BODY_CHARS = "reflector_max_skill_body_chars"
+        // observation 头部比例（user-level，可调）
+        private const val KEY_OBSERVATION_HEAD_RATIO = "observation_head_ratio"
+        // 并行工具执行配置（user-level，可调）
+        private const val KEY_PARALLEL_ENABLED = "parallel_enabled"
+        private const val KEY_PARALLEL_MAX_CONCURRENCY = "parallel_max_concurrency"
+        // 子代理委派配置（user-level，可调）
+        private const val KEY_DELEGATE_MAX_DEPTH = "delegate_max_depth"
+        private const val KEY_DELEGATE_TIMEOUT_MS = "delegate_timeout_ms"
+        // P1 协议化重构：工具产物相关配置
+        private const val KEY_TOOL_OUTPUT_MODE = "tool_output_mode"
+        private const val KEY_ARTIFACT_RETENTION_DAYS = "artifact_retention_days"
+        private const val KEY_ARTIFACT_MAX_BYTES = "artifact_max_bytes"
+        // SSH 后端 stale 阈值（秒），见 SshTermuxBackend 连接复用判断
+        private const val KEY_TERMUX_SSH_STALE_SECONDS = "termux_ssh_stale_seconds"
+        // Loading 动画配置
+        private const val KEY_LOADING_ANIMATION_TYPE = "loading_animation_type"
+        private const val KEY_LOADING_ANIMATION_CUSTOM_PATH = "loading_animation_custom_path"
     }
+
+    /** loading 动画类型: "video" 或 "gif" */
+    var loadingAnimationType: String
+        get() = prefs.getString(KEY_LOADING_ANIMATION_TYPE, "video") ?: "video"
+        set(value) = prefs.edit().putString(KEY_LOADING_ANIMATION_TYPE, value).apply()
+
+    /** 自定义 GIF 文件路径（null 表示使用内置 nothing.gif） */
+    var loadingAnimationCustomPath: String?
+        get() = prefs.getString(KEY_LOADING_ANIMATION_CUSTOM_PATH, null)
+        set(value) = prefs.edit().putString(KEY_LOADING_ANIMATION_CUSTOM_PATH, value).apply()
 
     var userAvatarPath: String?
         get() = prefs.getString(KEY_USER_AVATAR, null)
@@ -702,6 +799,46 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getString(KEY_LATEST_FITNESS_PREVIEW, null)
         set(value) = prefs.edit().putString(KEY_LATEST_FITNESS_PREVIEW, value).apply()
 
+    // CAG 协议用户 ID（Agent 公众号使用）
+    var cagUserId: String?
+        get() = prefs.getString(KEY_CAG_USER_ID, null)
+        set(value) = prefs.edit().putString(KEY_CAG_USER_ID, value).apply()
+
+    // CAG 协议设备 ID（首次启动生成，稳定不变）
+    var cagDeviceId: String?
+        get() = prefs.getString(KEY_CAG_DEVICE_ID, null)
+        set(value) = prefs.edit().putString(KEY_CAG_DEVICE_ID, value).apply()
+
+    // Agent 公众号会话列表（JSON 字符串）
+    var agentSessionsJson: String?
+        get() = prefs.getString(KEY_AGENT_SESSIONS_JSON, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_SESSIONS_JSON, value).apply()
+
+    // Agent 公众号当前活跃会话 ID
+    var agentActiveSessionId: String?
+        get() = prefs.getString(KEY_AGENT_ACTIVE_SESSION_ID, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_ACTIVE_SESSION_ID, value).apply()
+
+    // Agent 工作目录（agent 进程工作目录，用于发现项目级 .claude/settings.json、CLAUDE.md）
+    var agentWorkingDir: String
+        get() = prefs.getString(KEY_AGENT_WORKING_DIR, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_AGENT_WORKING_DIR, value).apply()
+
+    // Agent 权限模式（default / acceptEdits / plan / bypassPermissions）
+    var agentPermissionMode: String
+        get() = prefs.getString(KEY_AGENT_PERMISSION_MODE, "default") ?: "default"
+        set(value) = prefs.edit().putString(KEY_AGENT_PERMISSION_MODE, value).apply()
+
+    // Agent 最近使用的工作目录（JSON 数组字符串）
+    var agentRecentDirsJson: String?
+        get() = prefs.getString(KEY_AGENT_RECENT_DIRS, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_RECENT_DIRS, value).apply()
+
+    // Agent 各会话历史消息（JSON 字符串，SessionMessages）
+    var agentMessagesJson: String?
+        get() = prefs.getString(KEY_AGENT_MESSAGES_JSON, null)
+        set(value) = prefs.edit().putString(KEY_AGENT_MESSAGES_JSON, value).apply()
+
     // TTS 音频累积功能开关
     var ttsAudioAccumulationEnabled: Boolean
         get() = prefs.getBoolean(KEY_TTS_AUDIO_ACCUMULATION_ENABLED, false)
@@ -716,10 +853,205 @@ class PreferencesStorage @Inject constructor(
         get() = prefs.getStringSet(KEY_UI_TREE_BLACKLIST, emptySet()) ?: emptySet()
         set(value) = prefs.edit().putStringSet(KEY_UI_TREE_BLACKLIST, value).apply()
 
+    /**
+     * 用户禁用的 skill id 集合
+     *
+     * 被禁用的 skill 仍保留在磁盘和内存中，但 [com.example.chat.core.agent.skill.AgentSkillLoader]
+     * 在加载/查询时会过滤掉这些 id，编排器/子代理将看不到它们。
+     * - 静态 assets skill 和动态 skill 均可被禁用
+     * - 不影响"删除"操作（删除仅动态 skill 可见，由 DynamicSkillStore 负责）
+     */
+    var disabledSkillIds: Set<String>
+        get() = prefs.getStringSet(KEY_DISABLED_SKILLS, emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_DISABLED_SKILLS, value).apply()
+
     // Termux 脚本最大超时时间（毫秒），默认 120s
     var termuxMaxTimeoutMs: Int
         get() = prefs.getInt(KEY_TERMUX_MAX_TIMEOUT, 120_000)
         set(value) = prefs.edit().putInt(KEY_TERMUX_MAX_TIMEOUT, value).apply()
+
+    // Termux SSH 后端开关(默认 false,走 RUN_COMMAND;true 走 SSH 通道)
+    var termuxSshEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TERMUX_SSH_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_TERMUX_SSH_ENABLED, value).apply()
+
+    // Termux 自动恢复开关：启动时发现 Termux 未就绪，是否自动拉起 Termux UI 尝试恢复（默认 true）
+    var termuxAutoRecoveryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TERMUX_AUTO_RECOVERY_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TERMUX_AUTO_RECOVERY_ENABLED, value).apply()
+
+    // AskUser 弹窗用户回复超时（秒），0 表示未设置走 agent_config.json 兜底
+    var askUserTimeoutSeconds: Int
+        get() = prefs.getInt(KEY_ASK_USER_TIMEOUT, 0)
+        set(value) = prefs.edit().putInt(KEY_ASK_USER_TIMEOUT, value).apply()
+
+    // Planner 总超时（毫秒），默认 10 分钟
+    var plannerTimeoutMs: Long
+        get() = prefs.getLong(KEY_PLANNER_TIMEOUT_MS, 600_000L)
+        set(value) = prefs.edit().putLong(KEY_PLANNER_TIMEOUT_MS, value).apply()
+
+    // ── readFile 截断配置（覆盖 agent_config.json 默认值） ──
+
+    /** readFile 全文解析字符上限（默认 500_000） */
+    var fileReadContentMaxChars: Int
+        get() = prefs.getInt(KEY_FILE_READ_CONTENT_MAX, 500_000)
+        set(value) = prefs.edit().putInt(KEY_FILE_READ_CONTENT_MAX, value).apply()
+
+    /** readFile 分块读取每块最大行数（默认 500） */
+    var fileReadChunkMaxLines: Int
+        get() = prefs.getInt(KEY_FILE_READ_CHUNK_LINES, 500)
+        set(value) = prefs.edit().putInt(KEY_FILE_READ_CHUNK_LINES, value).apply()
+
+    /** readFile 分块读取单块字符上限（默认 200_000） */
+    var fileReadChunkMaxChars: Int
+        get() = prefs.getInt(KEY_FILE_READ_CHUNK_CHARS, 200_000)
+        set(value) = prefs.edit().putInt(KEY_FILE_READ_CHUNK_CHARS, value).apply()
+
+    /** 工具 observation 默认字符上限（默认 6000） */
+    var observationDefaultMaxChars: Int
+        get() = prefs.getInt(KEY_OBSERVATION_DEFAULT_MAX, 6000)
+        set(value) = prefs.edit().putInt(KEY_OBSERVATION_DEFAULT_MAX, value).apply()
+
+    /** 重工具（getUITree/readFile/...）observation 字符上限（默认 2000） */
+    var observationHeavyMaxChars: Int
+        get() = prefs.getInt(KEY_OBSERVATION_HEAVY_MAX, 2000)
+        set(value) = prefs.edit().putInt(KEY_OBSERVATION_HEAVY_MAX, value).apply()
+
+    /** observation 截断时头部占比（默认 0.66；0 表示未设置走 config 兜底） */
+    var observationHeadRatio: Float
+        get() = prefs.getFloat(KEY_OBSERVATION_HEAD_RATIO, 0f)
+        set(value) = prefs.edit().putFloat(KEY_OBSERVATION_HEAD_RATIO, value).apply()
+
+    // ── P1 协议化重构：工具产物配置（user-level，可调） ──
+
+    /**
+     * 工具输出模式(默认 "AUTO")。
+     * 取值: "AUTO" | "RAW" | "STRUCTURED"
+     *  - AUTO:智能(短文本透传,长数据自动落盘+摘要)
+     *  - RAW:原始(脚本 stdout 直接给 LLM,无摘要)
+     *  - STRUCTURED:协议化(强制落盘+<output>标签)
+     */
+    var toolOutputMode: String
+        get() = prefs.getString(KEY_TOOL_OUTPUT_MODE, "AUTO") ?: "AUTO"
+        set(value) = prefs.edit().putString(KEY_TOOL_OUTPUT_MODE, value).apply()
+
+    /** 产物保留天数(默认 1;0 表示不清理,永久保留) */
+    var artifactRetentionDays: Int
+        get() = prefs.getInt(KEY_ARTIFACT_RETENTION_DAYS, 1)
+        set(value) = prefs.edit().putInt(KEY_ARTIFACT_RETENTION_DAYS, value).apply()
+
+    /**
+     * 单产物大小上限字节数(默认 1MB;防止 LLM 异常大输出撑爆磁盘)。
+     *
+     * @deprecated 该字段历史上只在清理阶段按 size 删除超大产物,跟"是否落盘"无关。
+     * ArtifactJanitor 已不再读取此值,Settings UI 已移除该入口。字段保留以兼容老用户数据。
+     */
+    @Deprecated("不再影响任何运行时行为,仅保留兼容")
+    var artifactMaxBytes: Long
+        get() = prefs.getLong(KEY_ARTIFACT_MAX_BYTES, 1024L * 1024L)
+        set(value) = prefs.edit().putLong(KEY_ARTIFACT_MAX_BYTES, value).apply()
+
+    /**
+     * SSH 连接 stale 阈值(秒)。SshTermuxBackend 在每次 connect() 时检查
+     * "上次成功时间"是否超过这个值,超过则主动重连,防止 wifi 切换 / 后台恢复后的半死连接。
+     *
+     * 默认 300 秒(5 分钟),范围 60~3600。power user 可调小(高敏)或调大(省重连开销)。
+     */
+    var termuxSshStaleSeconds: Int
+        get() = prefs.getInt(KEY_TERMUX_SSH_STALE_SECONDS, 300)
+        set(value) = prefs.edit().putInt(KEY_TERMUX_SSH_STALE_SECONDS, value).apply()
+
+    // ── 上下文压缩配置（user-level，可调） ──
+
+    /** 上下文压缩开关（默认 true） */
+    var contextCompressionEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CONTEXT_COMPRESSION_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_CONTEXT_COMPRESSION_ENABLED, value).apply()
+
+    /** 压缩阈值比例（占可用上下文窗口的比例，默认 0.50） */
+    var contextCompressionThresholdRatio: Float
+        get() = prefs.getFloat(KEY_CONTEXT_COMPRESSION_THRESHOLD_RATIO, 0.50f)
+        set(value) = prefs.edit().putFloat(KEY_CONTEXT_COMPRESSION_THRESHOLD_RATIO, value).apply()
+
+    /** 压缩目标比例（占阈值的比例，默认 0.20） */
+    var contextCompressionTargetRatio: Float
+        get() = prefs.getFloat(KEY_CONTEXT_COMPRESSION_TARGET_RATIO, 0.20f)
+        set(value) = prefs.edit().putFloat(KEY_CONTEXT_COMPRESSION_TARGET_RATIO, value).apply()
+
+    /** 最小保留最近消息条数（默认 20） */
+    var contextCompressionProtectLastN: Int
+        get() = prefs.getInt(KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N, 20)
+        set(value) = prefs.edit().putInt(KEY_CONTEXT_COMPRESSION_PROTECT_LAST_N, value).apply()
+
+    // ── ReAct 主循环配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 完成置信度阈值（0~1；0 表示未设置走 config 兜底） */
+    var reactFinishConfidenceThreshold: Float
+        get() = prefs.getFloat(KEY_REACT_FINISH_CONFIDENCE, 0f)
+        set(value) = prefs.edit().putFloat(KEY_REACT_FINISH_CONFIDENCE, value).apply()
+
+    /** Stalled 检测阈值（连续 N 步相同动作视为卡住；0 表示未设置走 config 兜底） */
+    var reactStalledStepLimit: Int
+        get() = prefs.getInt(KEY_REACT_STALLED_STEP_LIMIT, 0)
+        set(value) = prefs.edit().putInt(KEY_REACT_STALLED_STEP_LIMIT, value).apply()
+
+    /** 最小迭代步数（0 表示未设置走 config 兜底） */
+    var reactMinSteps: Int
+        get() = prefs.getInt(KEY_REACT_MIN_STEPS, 0)
+        set(value) = prefs.edit().putInt(KEY_REACT_MIN_STEPS, value).apply()
+
+    // ── 工具配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 工具默认超时（毫秒；0 表示未设置走 config 兜底） */
+    var toolDefaultTimeoutMs: Long
+        get() = prefs.getLong(KEY_TOOL_DEFAULT_TIMEOUT_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_TOOL_DEFAULT_TIMEOUT_MS, value).apply()
+
+    /** 长工具超时（毫秒；0 表示未设置走 config 兜底） */
+    var toolLongTimeoutMs: Long
+        get() = prefs.getLong(KEY_TOOL_LONG_TIMEOUT_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_TOOL_LONG_TIMEOUT_MS, value).apply()
+
+    /** 设备写操作延迟（毫秒；0 表示未设置走 config 兜底） */
+    var toolDeviceActionDelayMs: Long
+        get() = prefs.getLong(KEY_TOOL_DEVICE_ACTION_DELAY_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_TOOL_DEVICE_ACTION_DELAY_MS, value).apply()
+
+    // ── 反思配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 反思 trace 保留数（0 表示未设置走 config 兜底） */
+    var reflectorMaxTracePerKey: Int
+        get() = prefs.getInt(KEY_REFLECTOR_MAX_TRACE_PER_KEY, 0)
+        set(value) = prefs.edit().putInt(KEY_REFLECTOR_MAX_TRACE_PER_KEY, value).apply()
+
+    /** Skill body 字符上限（0 表示未设置走 config 兜底） */
+    var reflectorMaxSkillBodyChars: Int
+        get() = prefs.getInt(KEY_REFLECTOR_MAX_SKILL_BODY_CHARS, 0)
+        set(value) = prefs.edit().putInt(KEY_REFLECTOR_MAX_SKILL_BODY_CHARS, value).apply()
+
+    // ── 并行工具执行配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 单轮 tool_call 并行执行开关（默认 false） */
+    var parallelEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PARALLEL_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_PARALLEL_ENABLED, value).apply()
+
+    /** 单轮 tool_call 最大并发数（0 表示未设置走 config 兜底） */
+    var parallelMaxConcurrency: Int
+        get() = prefs.getInt(KEY_PARALLEL_MAX_CONCURRENCY, 0)
+        set(value) = prefs.edit().putInt(KEY_PARALLEL_MAX_CONCURRENCY, value).apply()
+
+    // ── 子代理委派配置（覆盖 agent_config.json 默认值；user-level，运行时生效） ──
+
+    /** 子代理最大委派深度（-1 表示未设置走 config 兜底） */
+    var delegateMaxDepth: Int
+        get() = prefs.getInt(KEY_DELEGATE_MAX_DEPTH, -1)
+        set(value) = prefs.edit().putInt(KEY_DELEGATE_MAX_DEPTH, value).apply()
+
+    /** 子代理整体超时（毫秒；0 表示未设置走 config 兜底） */
+    var delegateTimeoutMs: Long
+        get() = prefs.getLong(KEY_DELEGATE_TIMEOUT_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_DELEGATE_TIMEOUT_MS, value).apply()
 
     fun getSessionId(): String {
         var sessionId = prefs.getString(KEY_SESSION_ID, null)

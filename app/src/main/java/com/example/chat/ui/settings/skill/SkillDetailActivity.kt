@@ -11,9 +11,15 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.chat.R
 import com.example.chat.core.agent.skill.AgentSkillLoader
+import com.example.chat.core.agent.skill.SkillDefinition
 import com.example.chat.core.agent.skill.SkillEntry
+import com.example.chat.core.agent.skill.SkillMetadata
+import com.example.chat.core.agent.tool.ToolRegistry
 import com.example.chat.databinding.ActivitySkillDetailBinding
 import com.example.chat.databinding.ItemSkillSubfolderCardBinding
+import com.example.chat.ui.common.FilePreviewWebView
+import com.example.chat.infra.cli.core.LocalToolProvider
+import com.google.gson.GsonBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -29,6 +35,9 @@ class SkillDetailActivity : AppCompatActivity() {
 
     @Inject
     lateinit var agentSkillLoader: AgentSkillLoader
+
+    @Inject
+    lateinit var toolRegistry: ToolRegistry
 
     private lateinit var entry: SkillEntry
 
@@ -69,16 +78,6 @@ class SkillDetailActivity : AppCompatActivity() {
         binding.textDomain.text = meta.domain.ifBlank { "unknown" }
         binding.textPriority.text = if (meta.priority > 0) "P${meta.priority}" else ""
         binding.textSkillId.text = entry.skillDir
-        val summary = meta.description.ifBlank {
-            meta.triggerKeywords.take(5).joinToString("、")
-        }
-        binding.textSkillDescription.text = summary.ifBlank { "（无描述）" }
-        if (meta.triggerKeywords.isNotEmpty()) {
-            binding.textKeywords.text = meta.triggerKeywords.joinToString(" · ")
-            binding.textKeywords.visibility = View.VISIBLE
-        } else {
-            binding.textKeywords.visibility = View.GONE
-        }
     }
 
     private fun setupSubfolderList() {
@@ -124,74 +123,64 @@ class SkillDetailActivity : AppCompatActivity() {
      * 预览 SKILL.md 内容
      */
     private fun showSkillMdPreview() {
-        val content = entry.content.ifBlank { "（无内容）" }
-        showContentDialog("SKILL.md", content, isMarkdown = true)
+        val base = entry.content.ifBlank { "（无内容）" }
+        val tail = buildToolsAppendix()
+        val content = if (tail.isBlank()) base else "$base\n\n$tail"
+        // 通过 FilePreviewRouter 走 AndroidDocViewer 渲染 markdown
+        val tmpFile = com.example.chat.infra.file.FilePreviewRouter.writeTempFile(this, "SKILL.md", content)
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, tmpFile.absolutePath, "SKILL.md")
     }
 
     /**
-     * 全屏显示内容（WebView 渲染 markdown 或代码）
+     * 构造追加在 SKILL.md 末尾的工具详情 Markdown 片段。
+     *
+     * Planner-First 架构：所有工具全局可用，此方法扫描 SKILL.md body 中引用的工具名
+     * 并展示其 schema，方便用户了解该 skill 通常使用哪些工具。
      */
-    private fun showContentDialog(fileName: String, content: String, isMarkdown: Boolean) {
-        val dialog = android.app.Dialog(this, R.style.FilePreviewDialog)
-        dialog.setContentView(R.layout.dialog_file_preview)
-        dialog.setCancelable(true)
+    private fun buildToolsAppendix(): String {
+        // 从 body 扫描已知工具名
+        val allToolNames = toolRegistry.getAllToolDefinitions().map { it.function.name }.toSet()
+        val names = SkillDefinition.scanToolsFromBody(entry.content, allToolNames)
+        if (names.isEmpty()) return ""
 
-        val textFileName = dialog.findViewById<android.widget.TextView>(R.id.textPreviewFileName)
-        val btnClose = dialog.findViewById<android.widget.ImageButton>(R.id.btnClosePreview)
-        val btnRotate = dialog.findViewById<android.widget.ImageButton>(R.id.btnRotateScreen)
-        val webView = dialog.findViewById<android.webkit.WebView>(R.id.webViewPreview)
+        val defsByName = toolRegistry.getAllToolDefinitions().associateBy { it.function.name }
+        val localNames = LocalToolProvider.LOCAL_TOOL_NAMES
+        val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
-        textFileName.text = fileName
-        btnClose.setOnClickListener { dialog.dismiss() }
-        btnRotate.visibility = View.GONE
-
-        val topBar = dialog.findViewById<android.widget.LinearLayout>(R.id.filePreviewTopBar)
-        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (statusBarResId > 0) {
-            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
-            topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
-        }
-
-        webView.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = true
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-
-        var pageReady = false
-        var contentReady = false
-        val mode = if (isMarkdown) "md" else "code"
-
-        fun injectIfReady() {
-            if (!pageReady || !contentReady) return
-            val escaped = content
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            webView.evaluateJavascript("renderContent(\"$escaped\", \"$mode\")", null)
-        }
-
-        webView.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                pageReady = true
-                injectIfReady()
+        val sb = StringBuilder()
+        sb.append("---\n\n")
+        sb.append("## 拥有的工具\n\n")
+        names.forEach { name ->
+            val def = defsByName[name]
+            if (def == null) {
+                sb.append("### `${name}`\n\n")
+                sb.append("> ⚠️ 该工具未注册到当前环境\n\n")
+                return@forEach
             }
+            val source = if (name in localNames) "local" else "mcp"
+            sb.append("### `${def.function.name}`\n\n")
+            sb.append("- **来源**: $source\n")
+            sb.append("- **描述**: ${def.function.description.ifBlank { "（无描述）" }}\n")
+            val params = def.function.parameters
+            if (params.isNotEmpty()) {
+                sb.append("- **参数**:\n\n")
+                sb.append("```json\n")
+                sb.append(gson.toJson(params))
+                sb.append("\n```\n")
+            }
+            sb.append("\n")
         }
-        webView.loadUrl("file:///android_asset/file_preview/preview.html")
-        contentReady = true
-        injectIfReady()
+        return sb.toString().trimEnd()
+    }
 
-        dialog.window?.setDimAmount(0.85f)
-        dialog.show()
-        dialog.window?.setLayout(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT
-        )
+    /**
+     * 全屏显示内容（已迁移到 FilePreviewRouter → AndroidDocViewer，保留空函数占位以避免破坏引用）
+     */
+    @Deprecated("已迁移到 FilePreviewRouter,直接 previewFile 即可")
+    @Suppress("unused")
+    private fun showContentDialog(fileName: String, content: String, isMarkdown: Boolean) {
+        val tmpFile = com.example.chat.infra.file.FilePreviewRouter.writeTempFile(this, fileName, content)
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, tmpFile.absolutePath, fileName)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

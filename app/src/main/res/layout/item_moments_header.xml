@@ -4,7 +4,19 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
-    <!-- 背景图 -->
+    <!--
+        背景图区域：双层叠放
+        - imageBackgroundBlur：底层同图模糊版 + centerCrop，铺满整个 200dp 区域
+        - imageBackground：顶层原图 + centerCrop，居中覆盖在模糊版之上
+        这样不管用户选什么比例的图，都不会出现"裁剪关键内容"或"留黑边"的问题
+    -->
+    <ImageView
+        android:id="@+id/imageBackgroundBlur"
+        android:layout_width="match_parent"
+        android:layout_height="200dp"
+        android:scaleType="centerCrop"
+        android:src="@drawable/moments_header_bg" />
+
     <ImageView
         android:id="@+id/imageBackground"
         android:layout_width="match_parent"

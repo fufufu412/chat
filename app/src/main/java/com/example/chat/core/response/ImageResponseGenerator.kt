@@ -391,9 +391,13 @@ class ImageResponseGenerator @Inject constructor(
                 return@withContext null
             }
 
-            // Save to app's filesDir
+            // Save to app's filesDir，按当前角色分目录归属
             val filename = "generated_image_${System.currentTimeMillis()}.png"
-            val file = File(context.filesDir, filename)
+            val roleId = roleManager.getActiveRole()?.id ?: com.example.chat.infra.file.RoleFileStore.DEFAULT_ROLE_ID
+            val file = File(
+                com.example.chat.infra.file.RoleFileStore.imageDir(context.filesDir, roleId),
+                filename
+            )
             FileOutputStream(file).use { output ->
                 output.write(imageBytes)
             }

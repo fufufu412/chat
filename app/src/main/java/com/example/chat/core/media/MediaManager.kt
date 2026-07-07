@@ -1,5 +1,6 @@
 package com.example.chat.core.media
 
+import com.example.chat.core.error.MediaError
 import com.example.chat.infra.tts.TTSParams
 import kotlinx.coroutines.flow.StateFlow
 
@@ -11,12 +12,13 @@ interface MediaManager {
     // ASR 状态流
     val isRecording: StateFlow<Boolean>
     val transcription: StateFlow<String>
-    val asrError: StateFlow<String?>
+    val asrError: StateFlow<MediaError?>
     val recordingDuration: StateFlow<Int>
 
     // TTS 状态流
     val isSpeaking: StateFlow<Boolean>
     val ttsEnabled: StateFlow<Boolean>
+    val ttsError: StateFlow<MediaError?>
 
     // ASR 操作
     suspend fun startRecording(): Result<Unit>

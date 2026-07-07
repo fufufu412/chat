@@ -4,7 +4,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FAFAFA"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:fitsSystemWindows="true">
 
     <!-- 顶部栏 -->
     <LinearLayout
@@ -12,10 +13,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="48dp"
-        android:background="#F2EDE8"
+        android:background="#FAFAFA"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp">
 
         <TextView
             android:id="@+id/textPreviewFileName"
@@ -48,12 +50,14 @@
             android:padding="4dp" />
     </LinearLayout>
 
-    <View
+    <!-- PDF 原生渲染视图（Pdfium），仅 PDF 文件类型时显示 -->
+    <com.github.barteksc.pdfviewer.PDFView
+        android:id="@+id/pdfViewPreview"
         android:layout_width="match_parent"
-        android:layout_height="0.5dp"
-        android:background="#E0DCD8" />
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
-    <!-- WebView -->
+    <!-- WebView（Markdown / 代码 / Office 转 HTML 等文本类型渲染） -->
     <WebView
         android:id="@+id/webViewPreview"
         android:layout_width="match_parent"

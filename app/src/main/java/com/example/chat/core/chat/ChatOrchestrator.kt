@@ -1,17 +1,25 @@
 package com.example.chat.core.chat
 
+import android.util.Log
 import com.example.chat.core.agent.model.AttachedFileInfo
 import com.example.chat.core.emotion.manager.BotEmotionManager
 import com.example.chat.core.emotion.model.BotEmotionState
 import com.example.chat.core.emotion.sticker.StickerSelector
+import com.example.chat.core.memory.SlidingWindowMemory
+import com.example.chat.core.memory.file.MemoryAgent
 import com.example.chat.core.message.MessageContextBuilder
 import com.example.chat.core.message.MessageManager
 import com.example.chat.core.response.Response
 import com.example.chat.core.response.ResponseGenerator
+import com.example.chat.core.role.RoleManager
 import com.example.chat.core.session.SessionManager
+import com.example.chat.infra.cache.ContactCache
 import com.example.chat.ui.chat.ChatUiMessage
 import com.example.chat.ui.chat.QuotedMessage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,8 +40,30 @@ class ChatOrchestrator @Inject constructor(
     private val messageContextBuilder: MessageContextBuilder,
     private val sessionManager: SessionManager,
     private val botEmotionManager: BotEmotionManager,
-    private val stickerSelector: StickerSelector
+    private val stickerSelector: StickerSelector,
+    private val slidingWindowMemory: SlidingWindowMemory,
+    private val contactCache: ContactCache,
+    private val memoryAgent: MemoryAgent,
+    private val roleManager: RoleManager
 ) {
+    companion object {
+        private const val TAG = "ChatOrchestrator"
+
+        /**
+         * 每个 sessionId 的轮次计数器（用于日志/调试）。
+         * 进程内自增，重启后从 0 开始。
+         */
+        private val turnCounter = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    }
+
+    /**
+     * 正在运行的 MemoryAgent 抽取 future（按 sessionId）。
+     *
+     * 下游（如 BotResponseProcessor 的人格润色阶段）可调用 [awaitMemoryExtraction]
+     * 短超时等待，让抽取结果有机会被纳入当前轮回复。
+     */
+    private val inFlightExtractions = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
     /**
      * 处理用户消息（支持多图）
      */
@@ -45,6 +75,10 @@ class ChatOrchestrator @Inject constructor(
         sessionId: String,
         toolCallback: ResponseGenerator.ToolExecutionCallback
     ): Result<Response> {
+        // fire-and-forget：MemoryAgent 在后台跑，主流程不等待
+        // 新记忆将在下一轮进入 system prompt（与 hermes-agent sync_all 风格一致）
+        triggerMemoryExtraction(sessionId, text)
+
         return chatCoordinator.processUserMessage(
             text = text,
             imageUris = imageUris,
@@ -53,6 +87,32 @@ class ChatOrchestrator @Inject constructor(
             sessionId = sessionId,
             toolExecutionCallback = toolCallback
         )
+    }
+
+    /**
+     * 触发 MemoryAgent 异步抽取
+     *
+     * 此时用户消息尚未写入 SlidingWindowMemory（在 AgentChatCoordinator 第 4 步才写入），
+     * 因此从短期记忆获取的是「历史消息」，再单独把当前 text 作为 currentUserInput 传入。
+     *
+     * 抽取 future 被保存到 [inFlightExtractions]，下游可通过 [awaitMemoryExtraction] 短超时等待。
+     */
+    private fun triggerMemoryExtraction(sessionId: String, currentUserInput: String) {
+        val role = roleManager.getActiveRole() ?: return
+        val turnIndex = turnCounter.compute(sessionId) { _, v -> (v ?: 0) + 1 } ?: 0
+        val history = slidingWindowMemory.getRecentMessages(sessionId, limit = 12)
+        val deferred = memoryAgent.extractAsync(
+            roleId = role.id,
+            turnIndex = turnIndex,
+            historyMessages = history,
+            currentUserInput = currentUserInput
+        ) ?: return
+
+        // 保存 future 以便后续观测（如调试时想知道某 session 是否还在抽取中），
+        // 完成时自动从 map 移除。MemoryAgent 本身已 fire-and-forget，
+        // 本方法不再提供 awaitMemoryExtraction —— 避免误用导致主流程被同步阻塞。
+        inFlightExtractions[sessionId] = deferred
+        deferred.invokeOnCompletion { inFlightExtractions.remove(sessionId, deferred) }
     }
 
     /**
@@ -104,6 +164,16 @@ class ChatOrchestrator @Inject constructor(
      */
     suspend fun updateMessageTtl(messageId: String, ttlExpiresAt: Long) {
         messageManager.updateMessageTtl(messageId, ttlExpiresAt)
+    }
+
+    /**
+     * 撤回消息
+     */
+    suspend fun revokeMessage(messageId: String, sessionId: String) {
+        messageManager.updateMessageRevoked(messageId, true)
+        slidingWindowMemory.markMessageRevoked(sessionId, messageId)
+        // 使联系人缓存失效，确保预览显示正确
+        contactCache.invalidate()
     }
 
     /**

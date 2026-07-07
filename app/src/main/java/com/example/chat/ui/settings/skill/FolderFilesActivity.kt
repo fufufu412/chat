@@ -7,7 +7,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -18,6 +17,7 @@ import com.example.chat.core.agent.skill.AgentSkillLoader
 import com.example.chat.core.agent.skill.SkillEntry
 import com.example.chat.databinding.ActivityFolderFilesBinding
 import com.example.chat.databinding.ItemFileListBinding
+import com.example.chat.ui.common.FilePreviewWebView
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -99,71 +99,9 @@ class FolderFilesActivity : AppCompatActivity() {
     private fun showFilePreview(fileName: String) {
         val relativePath = "$folderName/$fileName"
         val content = agentSkillLoader.loadSkillResource(entry.skillDir, relativePath) ?: return
-        val isMarkdown = fileName.endsWith(".md")
-        showContentDialog(fileName, content, isMarkdown)
-    }
-
-    private fun showContentDialog(fileName: String, content: String, isMarkdown: Boolean) {
-        val dialog = Dialog(this, R.style.FilePreviewDialog)
-        dialog.setContentView(R.layout.dialog_file_preview)
-        dialog.setCancelable(true)
-
-        val textFileName = dialog.findViewById<TextView>(R.id.textPreviewFileName)
-        val btnClose = dialog.findViewById<ImageButton>(R.id.btnClosePreview)
-        val btnRotate = dialog.findViewById<ImageButton>(R.id.btnRotateScreen)
-        val webView = dialog.findViewById<WebView>(R.id.webViewPreview)
-
-        textFileName.text = fileName
-        btnClose.setOnClickListener { dialog.dismiss() }
-        btnRotate.visibility = View.GONE
-
-        val topBar = dialog.findViewById<android.widget.LinearLayout>(R.id.filePreviewTopBar)
-        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (statusBarResId > 0) {
-            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
-            topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
-        }
-
-        webView.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = true
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-
-        var pageReady = false
-        var contentReady = false
-        val mode = if (isMarkdown) "md" else "code"
-
-        fun injectIfReady() {
-            if (!pageReady || !contentReady) return
-            val escaped = content
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            webView.evaluateJavascript("renderContent(\"$escaped\", \"$mode\")", null)
-        }
-
-        webView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                pageReady = true
-                injectIfReady()
-            }
-        }
-        webView.loadUrl("file:///android_asset/file_preview/preview.html")
-        contentReady = true
-        injectIfReady()
-
-        dialog.window?.setDimAmount(0.85f)
-        dialog.show()
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
+        // 把内存内容写到临时文件,通过 FilePreviewRouter 走 AndroidDocViewer 渲染
+        val tmpFile = com.example.chat.infra.file.FilePreviewRouter.writeTempFile(this, fileName, content)
+        com.example.chat.infra.file.FilePreviewRouter.previewFile(this, tmpFile.absolutePath, fileName)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

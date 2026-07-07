@@ -23,6 +23,7 @@ import com.example.chat.infra.scheduler.engine.EventEngine
 import com.example.chat.infra.scheduler.engine.SyncResult
 import com.example.chat.infra.scheduler.parser.IcsParser
 import com.example.chat.infra.scheduler.model.ScheduleItem
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.components.RoleSelectorDialog
 import com.example.chat.ui.itinerary.fragment.HistoryFragment
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -152,13 +153,13 @@ class ItineraryActivity : AppCompatActivity() {
                     extractTextFromDocx(uri)
                 }
                 else -> {
-                    Snackbar.make(binding.root, "不支持的文件格式：.$extension，请使用 txt、csv 或 docx 格式", Snackbar.LENGTH_SHORT).show()
+                    ToastTop.show(binding.root, "不支持的文件格式：.$extension，请使用 txt、csv 或 docx 格式")
                     return
                 }
             }
 
             if (content.isBlank()) {
-                Snackbar.make(binding.root, "文件内容为空", Snackbar.LENGTH_SHORT).show()
+                ToastTop.show(binding.root, "文件内容为空")
                 return
             }
 
@@ -172,7 +173,7 @@ class ItineraryActivity : AppCompatActivity() {
             }
 
             if (items.isEmpty()) {
-                Snackbar.make(binding.root, "文件内容已读取，请使用AI解析", Snackbar.LENGTH_LONG).show()
+                ToastTop.show(binding.root, "文件内容已读取，请使用AI解析")
                 pendingParsedItems = emptyList()
             } else {
                 pendingParsedItems = items
@@ -183,7 +184,7 @@ class ItineraryActivity : AppCompatActivity() {
                 }
             }
         } catch (e: Exception) {
-            Snackbar.make(binding.root, "读取文件失败：${e.message}", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "读取文件失败：${e.message}")
         }
     }
 
@@ -248,7 +249,7 @@ class ItineraryActivity : AppCompatActivity() {
         try {
             filePickerLauncher.launch("*/*")
         } catch (e: Exception) {
-            Snackbar.make(binding.root, "无法打开文件选择器", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "无法打开文件选择器")
         }
     }
 
@@ -324,7 +325,7 @@ class ItineraryActivity : AppCompatActivity() {
         dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnGenerate).setOnClickListener {
             val description = editDescription.text?.toString()?.trim()
             if (description.isNullOrBlank()) {
-                Snackbar.make(binding.root, "请输入行程描述", Snackbar.LENGTH_SHORT).show()
+                ToastTop.show(binding.root, "请输入行程描述")
                 return@setOnClickListener
             }
 
@@ -341,7 +342,7 @@ class ItineraryActivity : AppCompatActivity() {
      */
     fun parseItinerary(text: String) {
         if (text.isBlank()) {
-            Snackbar.make(binding.root, "请输入行程描述", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "请输入行程描述")
             return
         }
         viewModel.setSelectedDate(selectedDate)

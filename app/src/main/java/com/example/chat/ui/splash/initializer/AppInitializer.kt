@@ -6,9 +6,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import android.app.Activity
 import com.example.chat.core.prompt.PromptRuntime
+import com.example.chat.core.role.ModelContextWindowMap
+import com.example.chat.core.agent.skill.DynamicSkillStore
 import com.example.chat.infra.cache.ContactCache
 import com.example.chat.infra.cache.LocationCache
+import com.example.chat.infra.config.ConfigManager
 import com.example.chat.infra.service.voice.VoiceAssistantService
 import com.example.chat.infra.storage.SecureStorage
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
@@ -32,6 +36,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class AppInitializer @Inject constructor(
+    private val configManager: ConfigManager,
     private val contactCache: ContactCache,
     private val initStateHub: InitStateHub,
     private val locationInitializer: LocationInitializer,
@@ -39,7 +44,11 @@ class AppInitializer @Inject constructor(
     private val memoryPreloader: MemoryPreloader,
     private val permissionHandler: PermissionHandler,
     private val promptRuntime: PromptRuntime,
-    private val secureStorage: SecureStorage
+    private val secureStorage: SecureStorage,
+    private val termuxInitializer: TermuxInitializer,
+    private val dynamicSkillStore: DynamicSkillStore,
+    private val jsonlEventStorage: com.example.chat.infra.cache.JsonlEventStorage,
+    private val mqttManager: com.example.chat.infra.mqtt.MqttManager,
 ) {
     companion object {
         private const val TAG = "AppInitializer"
@@ -63,13 +72,15 @@ class AppInitializer @Inject constructor(
      * @param startTime 启动时间戳
      * @param activityHash Activity 的 hashCode，用于生命周期追踪
      * @param onLocationPermissionRequest 定位权限请求回调
+     * @param activity 用于 Termux 预热时拉 Termux UI（可为 null，热启动场景下不拉）
      * @return 初始化结果
      */
     suspend fun initialize(
         context: Context,
         startTime: Long,
         activityHash: Int,
-        onLocationPermissionRequest: () -> Unit
+        onLocationPermissionRequest: () -> Unit,
+        activity: Activity? = null,
     ): InitResult = coroutineScope {
 
         // === 幂等性检查 ===
@@ -165,6 +176,26 @@ class AppInitializer @Inject constructor(
                 }
             })
 
+            // 任务7：拉取 Nacos 远程配置（fire-and-forget，不阻塞导航）
+            // - 同步阶段：assets + 本地缓存 yaml，毫秒级，启动期就能命中
+            // - 异步阶段：Nacos 远端拉取 + 监听变更，超时 5s；不通时已有缓存兜底
+            // 选择 fire-and-forget 而非 awaitAll，避免 Nacos gRPC 不通时把 Splash 卡 5 秒
+            async(Dispatchers.IO) {
+                try {
+                    configManager.initialize()
+                    // ConfigManager 完成后，重试 ModelContextWindowMap 走 Nacos 通道
+                    // （ChatApplication.onCreate 阶段 RemoteTextLoader 还未注入 Nacos 配置，
+                    //  现在 Nacos 连接信息就绪，可以拿到最新模型元数据）
+                    ModelContextWindowMap.retryLoad()
+                    // 同样 retry PromptRuntime：任务6 跑 tryLoadFromNacos 时 NacosConfig
+                    // 也未注入，会回退 assets；现在 NacosConfig 就绪，重试可拿到最新 prompts
+                    promptRuntime.retryLoadFromNacos()
+                } catch (e: Exception) {
+                    Log.e(TAG, "配置初始化异常: ${e.message}")
+                    errors.add("配置初始化失败")
+                }
+            }
+
             // 等待核心任务完成（不含定位），设置超时保护
             kotlinx.coroutines.withTimeoutOrNull(MAX_WAIT_TIME_MS) {
                 deferredTasks.awaitAll()
@@ -185,6 +216,49 @@ class AppInitializer @Inject constructor(
                     mcpInitializer.initialize(context)
                 } catch (e: Exception) {
                     Log.e(TAG, "MCP 初始化失败: ${e.message}")
+                }
+            }
+
+            // 预热 Termux（后台运行，不阻塞）。详见 TermuxInitializer。
+            async(Dispatchers.IO) {
+                try {
+                    termuxInitializer.initialize(activity)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Termux 预热失败（忽略）: ${e.message}")
+                }
+            }
+
+            // MQTT 连接（后台运行，不阻塞；仅 auto-connect=true 时连接）
+            async(Dispatchers.IO) {
+                try {
+                    if (mqttManager.shouldAutoConnect()) {
+                        mqttManager.connect()
+                        Log.i(TAG, "MQTT 自动连接成功")
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "MQTT 连接失败（忽略）: ${e.message}")
+                }
+            }
+
+            // 恢复动态 skill（后台运行，不阻塞）
+            // 把之前 LLM 生成的 skill 从 filesDir 重新注册到内存，重启后仍可用
+            async(Dispatchers.IO) {
+                try {
+                    val count = dynamicSkillStore.restoreOnBoot()
+                    if (count > 0) Log.i(TAG, "动态 skill 恢复: $count 个")
+                } catch (e: Exception) {
+                    Log.w(TAG, "动态 skill 恢复失败（忽略）: ${e.message}")
+                }
+            }
+
+            // 清理过期 JSONL session 文件（后台运行，不阻塞）
+            // 默认清理 7 天未修改的 session 文件，防止 disk 持续增长
+            async(Dispatchers.IO) {
+                try {
+                    val cleaned = jsonlEventStorage.cleanupExpiredSessions()
+                    if (cleaned > 0) Log.i(TAG, "JSONL 清理: $cleaned 个过期 session")
+                } catch (e: Exception) {
+                    Log.w(TAG, "JSONL 清理失败（忽略）: ${e.message}")
                 }
             }
 

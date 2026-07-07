@@ -15,17 +15,11 @@ import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageView
-import com.bumptech.glide.Glide
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
-import android.app.AlertDialog
-import android.app.Dialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -33,52 +27,67 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
-import coil.load
 import com.example.chat.R
+import com.example.chat.core.agent.infra.AgentStopSignal
 import com.example.chat.core.error.UiErrorAction
 import com.example.chat.core.error.UiErrorActionKind
+import com.example.chat.core.error.SettingsRoute
 import com.example.chat.core.memory.Sender
 import com.example.chat.databinding.ActivityChatBinding
-import com.example.chat.infra.notification.NotificationHelper
-import com.example.chat.infra.service.ChatBackgroundService
-import com.google.android.material.chip.Chip
-import com.google.android.material.snackbar.Snackbar
+import com.example.chat.ui.chat.system.PermissionAndNotificationDelegate
+import com.example.chat.ui.chat.voice.VoiceRecordingController
+import com.example.chat.ui.chat.tools.ToolPanelController
+import com.example.chat.ui.common.ToastTop
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.core.net.toUri
-import androidx.transition.TransitionManager
-import androidx.transition.AutoTransition
+import kotlinx.coroutines.withTimeoutOrNull
 import com.example.chat.infra.storage.PreferencesStorage
-import com.example.chat.ui.components.fadeIn
-import com.example.chat.ui.components.fadeOut
-import com.example.chat.ui.components.MCPAppFloatingManager
-import com.example.chat.ui.components.VoiceRecordingOverlay
+import com.example.chat.ui.components.SplitViewEngine
+import com.example.chat.ui.chat.widget.TerminalFloatingManager
 import com.example.chat.ui.components.CameraManager
 import com.example.chat.ui.chat.adapter.ChatMessageAdapter
+import com.example.chat.ui.chat.adapter.MessageInteractionListener
+import com.example.chat.ui.chat.adapter.TypingMessageViewHolder
 import com.example.chat.ui.chat.adapter.VoiceMessageViewHolder
-import com.example.chat.ui.chat.adapter.EmojiStickerAdapter
 import com.example.chat.ui.chat.adapter.ImagePreviewAdapter
 import com.example.chat.ui.chat.adapter.FilePreviewAdapter
+import com.example.chat.ui.chat.banner.ErrorBannerController
+import com.example.chat.ui.chat.keyboard.KeyboardInsetsController
+import com.example.chat.ui.chat.message.MessageActionHandler
+import com.example.chat.ui.chat.message.MessageListController
+import com.example.chat.ui.chat.topbar.TopBarController
+import com.example.chat.ui.chat.widget.ContextWindowIndicatorController
 import com.example.chat.ui.chat.manager.FilePreviewManager
-import com.example.chat.ui.chat.model.PendingFile
-import com.example.chat.ui.chat.AttachedFile
 import com.example.chat.ui.chat.emoji.EmojiSticker
+import com.example.chat.ui.chat.skill.SkillManagerActivity
 import com.example.chat.ui.chat.emoji.EmojiStickerLoader
-import com.example.chat.ui.chat.widget.ErrorBannerView
-import com.example.chat.ui.chat.widget.ToolDisplayInfo
 import com.example.chat.ui.chat.widget.FloatingLiveIslandManager
+import com.example.chat.ui.chat.widget.TaskStateManager
+import com.example.chat.ui.settings.SettingsActivity
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class ChatActivity : AppCompatActivity() {
+class ChatActivity : AppCompatActivity(), MessageInteractionListener {
 
     companion object {
         const val EXTRA_ROLE_ID = "role_id"
         const val EXTRA_SCROLL_TO_LATEST = "scroll_to_latest"
+        const val EXTRA_FORWARD_FILE_PATH = "forward_file_path"
+        const val EXTRA_FORWARD_FILE_NAME = "forward_file_name"
+
+        // 共享 OkHttpClient，复用连接池
+        private val sharedOkHttpClient by lazy { okhttp3.OkHttpClient() }
+
+        // 缓存 typing indicator，避免每次 updateUI 重复分配对象
+        private val TYPING_INDICATOR = ChatUiMessage(
+            id = "typing_indicator",
+            sender = Sender.TYPING,
+            type = "TEXT",
+            content = "",
+            timestamp = 0L
+        )
     }
 
     private lateinit var binding: ActivityChatBinding
@@ -90,6 +99,60 @@ class ChatActivity : AppCompatActivity() {
     @Inject
     lateinit var floatingLiveIslandManager: FloatingLiveIslandManager
 
+    /**
+     * 终端日志缓存（进程级 Hilt 单例），跨 Activity 重建保留 streamLog，
+     * 避免"退出再进入 / 授权弹窗阻塞 + 工具执行间隙"时终端内容跳变。
+     * 透传给 [ChatMessageAdapter] → [com.example.chat.ui.chat.adapter.TypingMessageViewHolder]。
+     */
+    @Inject
+    lateinit var typingStreamStore: com.example.chat.ui.chat.widget.TypingStreamStore
+
+    /**
+     * onStart 注册 listener 后，setEmbeddedMode(true) 会同步触发一次 notifyListeners，
+     * 在 Activity 重建后这第一次回调的 tasks 可能为空。
+     *
+     * **仅当 Agent 确实还在运行时**才跳过此次空回调，防止普通流式生成期间
+     * （无工具任务 → tasks 为空）误把刚恢复的 isTyping 清掉。
+     * 若 Agent 已不在运行（isAgentRunning=false），说明 isTyping 是残留状态，
+     * 必须立即修正，不能跳过。
+     */
+    private var skipNextEmptyTaskClear = false
+
+    /** 灵动岛状态监听器：前台时将状态同步到 typing ViewHolder 中的内嵌卡片 */
+    private val islandStateListener = object : FloatingLiveIslandManager.OnIslandStateListener {
+        override fun onIslandStateChanged(tasks: List<TaskStateManager.TaskState>) {
+            // 后台任务完成后 hideAll() 会导致 tasks 为空，
+            // 此时如果 isTyping 仍为 true（ViewModel 重建后恢复的状态），
+            // 且 AgentStopSignal 已标记 Agent 不再运行，才需要通知 ViewModel
+            // 结束 typing 状态，让 Room Flow 重新加载消息。
+            // 注意：普通流式生成（无工具调用）期间 tasks 也可能为空，
+            // 必须结合 AgentStopSignal 判断，避免误把正在运行的 typing 清掉。
+            if (tasks.isEmpty() && viewModel.uiState.value.isTyping && !AgentStopSignal.isAgentRunning) {
+                if (skipNextEmptyTaskClear && AgentStopSignal.isAgentRunning) {
+                    // Agent 还在运行 + onStart 入场快照 → 跳过，防止误清
+                    skipNextEmptyTaskClear = false
+                    Log.d("ChatActivity", "islandStateListener: 跳过 onStart 入场首次空回调（Agent 仍在运行）")
+                    return
+                }
+                // Agent 已不在运行但 isTyping 仍为 true → 残留状态，立即修正
+                skipNextEmptyTaskClear = false
+                viewModel.onAgentBackgroundComplete()
+            } else if (tasks.isNotEmpty()) {
+                // 一旦出现真实任务，宽限期标记自然失效（之后的空回调是真正的"任务清空"）
+                skipNextEmptyTaskClear = false
+            }
+            // 在 RecyclerView 中查找 TypingMessageViewHolder
+            val count = adapter.itemCount
+            if (count == 0) return
+            // typing indicator 始终在列表末尾
+            val lastPos = count - 1
+            val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos)
+            if (holder is TypingMessageViewHolder) {
+                holder.updateIsland(tasks)
+            }
+        }
+    }
+
     @Inject
     lateinit var secureStorage: com.example.chat.infra.storage.SecureStorage
 
@@ -99,7 +162,16 @@ class ChatActivity : AppCompatActivity() {
     @Inject
     lateinit var llmProviderFactory: com.example.chat.infra.llm.LLMProviderFactory
 
+    @Inject
+    lateinit var thinkingStreamBus: com.example.chat.core.llm.ThinkingStreamBus
+
+    /** 思考流订阅 Job：onStart 创建、onStop 取消，避免后台仍占用 SharedFlow */
+    private var thinkingStreamJob: kotlinx.coroutines.Job? = null
+
     private lateinit var adapter: ChatMessageAdapter
+
+    // 消息列表控制器：负责滚动行为、typing 过渡、列表提交、头像更新
+    private lateinit var messageListController: MessageListController
 
     // Pending image URIs (not sent yet) - max 5 images
     private val pendingImageUris = mutableListOf<Uri>()
@@ -109,10 +181,26 @@ class ChatActivity : AppCompatActivity() {
     private val filePreviewManager by lazy { FilePreviewManager(applicationContext) }
     private lateinit var filePreviewAdapter: FilePreviewAdapter
 
-    // Voice recording overlay state
-    private var isVoiceRecordingVisible = false
-    private var voiceRecordingDuration = 0
-    private var voiceTranscriptionText = ""  // 实时识别的文字
+    // 语音录制 Overlay 委托：维护 overlay 可见性 + 时长 + 实时转录文字
+    private lateinit var voiceRecordingController: VoiceRecordingController
+
+    // 键盘可见状态：由 KeyboardInsetsController 同步，供 dispatchTouchEvent 触摸监听使用
+    private var isKeyboardVisible = false
+
+    // 键盘/IME 联动控制器：负责监听 IME 高度、驱动输入区与消息区 UI 联动、隐藏键盘
+    private lateinit var keyboardInsetsController: KeyboardInsetsController
+
+    // 错误横幅状态/动作委托：把 uiError 渲染到 ErrorBannerView，action 点击透传给 handleErrorAction
+    private lateinit var errorBannerController: ErrorBannerController
+
+    // 顶栏状态渲染与点击入口委托：负责 topBar 状态栏 padding、角色名/typing status 渲染、返回/设置按钮点击
+    private lateinit var topBarController: TopBarController
+
+    // 上下文窗口信息条渲染委托：负责 infoBar 可见性、文案、环形百分比
+    private lateinit var contextWindowIndicatorController: ContextWindowIndicatorController
+
+    // 消息二级弹窗与动作处理委托：长按菜单、复制、引用、图片预览、文件预览、分享、下载图片、跳转日志
+    private lateinit var messageActionHandler: MessageActionHandler
 
     // Permission request launcher
     private val permissionLauncher = registerForActivityResult(
@@ -121,7 +209,17 @@ class ChatActivity : AppCompatActivity() {
         if (isGranted) {
             viewModel.onEvent(ChatUiEvent.StartRecording)
         } else {
-            Snackbar.make(binding.root, "需要麦克风权限才能使用语音输入", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "需要麦克风权限才能使用语音输入")
+        }
+    }
+
+    // 会话设置页 launcher：清空聊天记录返回后同步 ViewModel 状态
+    private val sessionSettingsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            // 清空聊天记录完成后，让 ViewModel 重新清空 UI 状态
+            viewModel.onEvent(ChatUiEvent.ClearChat)
         }
     }
 
@@ -131,7 +229,7 @@ class ChatActivity : AppCompatActivity() {
     ) { uri: Uri? ->
         uri?.let {
             if (pendingImageUris.size >= 5) {
-                Snackbar.make(binding.root, "最多只能选择5张图片", Snackbar.LENGTH_SHORT).show()
+                ToastTop.show(binding.root, "最多只能选择5张图片")
                 return@registerForActivityResult
             }
             // 立即复制到内部存储，避免 picker URI 临时权限失效
@@ -140,7 +238,7 @@ class ChatActivity : AppCompatActivity() {
                 pendingImageUris.add(localUri)
                 updateImagePreview()
             } else {
-                Snackbar.make(binding.root, "图片读取失败", Snackbar.LENGTH_SHORT).show()
+                ToastTop.show(binding.root, "图片读取失败")
             }
         }
     }
@@ -185,7 +283,7 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    // 文件选择回调（处理 WebView 中的 <input type="file">），在 onCreate / onResume 时绑定到共享 renderer
+    // WebView 文件选择回调实现
     private val webViewFileChooserCallback = object : com.example.chat.core.protocol.mcpapps.callback.OnShowFileChooserCallback {
         override fun onShowFileChooser(
             filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
@@ -193,16 +291,11 @@ class ChatActivity : AppCompatActivity() {
             captureMode: String?
         ): Boolean {
             Log.d("ChatActivity", "onShowFileChooser callback invoked: acceptTypes=${acceptTypes.toList()}, captureMode=$captureMode")
-            // 保存回调，供 launcher 使用
             webViewFilePathCallback = filePathCallback
 
-            // 根据 acceptTypes 确定 MIME 类型
-            // acceptTypes 可能是 MIME 类型（如 "image/*"）或扩展名（如 ".xlsx"）
             val mimeTypes = acceptTypes.map { type ->
                 when {
-                    // 标准 MIME 类型，直接使用
                     type.contains("/") -> type
-                    // 扩展名格式，转换为 MIME 类型
                     type == ".xlsx" || type == "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     type == ".xls" || type == "xls" -> "application/vnd.ms-excel"
                     type == ".csv" || type == "csv" -> "text/csv"
@@ -217,11 +310,9 @@ class ChatActivity : AppCompatActivity() {
                 }
             }.filter { it != "*/*" }.toTypedArray()
 
-            // 如果没有有效的 MIME 类型，使用 */*
             val finalMimeTypes = if (mimeTypes.isEmpty()) arrayOf("*/*") else mimeTypes
-
             Log.d("ChatActivity", "Launching file picker with mimeTypes=${finalMimeTypes.toList()}")
-            // 根据模式选择单选或多选
+
             if (captureMode == "open_multiple") {
                 webViewMultiFilePickerLauncher.launch(finalMimeTypes)
             } else {
@@ -231,26 +322,31 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    // Camera manager
+    private lateinit var cameraManager: CameraManager
+
     /**
      * 将 URI 内容复制到应用内部存储，返回本地 file:/// URI
      * 解决 Photo Picker URI 临时权限问题（content://media/picker/ 离开回调后无法访问）
+     * 也用于相机拍照图片，统一存储到 cacheDir/images/ 目录
      */
     private fun copyUriToLocal(uri: Uri): Uri? {
         return try {
             val inputStream = contentResolver.openInputStream(uri) ?: return null
-            val file = java.io.File(cacheDir, "images/${System.currentTimeMillis()}_${uri.lastPathSegment}")
+            // 使用时间戳+随机数作为文件名，避免 lastPathSegment 包含特殊字符（冒号、空格等）导致路径解析问题
+            val file = java.io.File(cacheDir, "images/${System.currentTimeMillis()}_${(0..9999).random()}.jpg")
             file.parentFile?.mkdirs()
-            file.outputStream().use { out -> inputStream.copyTo(out) }
+            inputStream.use { input ->
+                file.outputStream().use { out -> input.copyTo(out) }
+            }
             Uri.fromFile(file)
         } catch (e: Exception) {
-            android.util.Log.e("ChatActivity", "Failed to copy URI to local: $uri", e)
+            Log.e("ChatActivity", "Failed to copy URI to local: $uri", e)
             null
         }
     }
 
-    // Camera manager
-    private lateinit var cameraManager: CameraManager
-
+    @SuppressLint("InternalInsetResource")
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -258,11 +354,12 @@ class ChatActivity : AppCompatActivity() {
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // 注入 skillLoader 到 ToolDisplayInfo，使其能动态获取 skill 元数据
-        ToolDisplayInfo.skillLoader = agentSkillLoader
+        // 启动骨架框加载动画
+        startSkeletonAnimation()
 
-        // 初始化悬浮窗管理器
-        MCPAppFloatingManager.getInstance().attachToRoot(this)
+        // 初始化分屏引擎
+        SplitViewEngine.getInstance().attachToRoot(this)
+        TerminalFloatingManager.getInstance().attachToRoot(this)
 
         // 设置 MCP Apps WebView 文件选择回调
         // 注意：必须在 Adapter 创建之前设置，因为 Adapter 会访问 mcpAppsRenderer
@@ -273,52 +370,92 @@ class ChatActivity : AppCompatActivity() {
         cameraManager = CameraManager(
             activity = this,
             onImageCaptured = { uri ->
-                if (pendingImageUris.size < 5) {
-                    pendingImageUris.add(uri)
-                    updateImagePreview()
+                if (pendingImageUris.size >= 5) {
+                    ToastTop.show(binding.root, "最多只能选择5张图片")
                 } else {
-                    Snackbar.make(binding.root, "最多只能选择5张图片", Snackbar.LENGTH_SHORT).show()
+                    // 相机拍照结果也复制到内部存储，与 Photo Picker 统一处理
+                    val localUri = copyUriToLocal(uri)
+                    if (localUri != null) {
+                        pendingImageUris.add(localUri)
+                        updateImagePreview()
+                    } else {
+                        ToastTop.show(binding.root, "图片读取失败")
+                    }
                 }
             },
             onError = { error ->
-                Snackbar.make(binding.root, error, Snackbar.LENGTH_SHORT).show()
+                ToastTop.show(binding.root, error)
             }
         )
 
         // Initialize adapter (must be after setContentView to access ViewModel)
         adapter = ChatMessageAdapter(
-            onImageClick = { imageUri -> showImagePreviewDialog(imageUri) },
-            onBotImageClick = { imageUrl -> downloadImageToGallery(imageUrl) },
-            onBotMessageDoubleClick = { messageId -> showLogForMessage(messageId) },
-            onQuoteMessage = { message ->
-                viewModel.onEvent(ChatUiEvent.QuoteMessage(
-                    messageId = message.id,
-                    sender = message.sender.name,
-                    content = message.content,
-                    isImage = message.localImageUri != null || message.imageUrl != null,
-                    imageUrl = message.localImageUri ?: message.imageUrl,
-                    imageBase64 = null
-                ))
-            },
-            onQuoteClick = { quotedMessage -> showQuotedMessageDialog(quotedMessage) },
+            listener = this,
             audioPlayerController = viewModel.getAudioPlayerController(),
             mcpAppsRenderer = viewModel.mcpAppsRenderer,
             mcpManager = viewModel.mcpManager,
-            onMCPAppReload = { serverId, uiUri, messageId ->
-                // 重新加载 MCP App UI（跳过缓存，指定实例）
-                viewModel.reloadMCPAppUI(serverId, uiUri, messageId)
-            },
-            onMCPAppTtlRenew = { messageId ->
-                // TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
-                viewModel.renewMCPAppTtl(messageId)
-            },
-            onFileClick = { filePath, fileName, fileType ->
-                showFilePreviewDialog(filePath, fileName, fileType)
-            },
-            onFileLongPress = { filePath, fileName, fileType ->
-                shareFile(filePath, fileName, fileType)
-            }
+            typingStreamStore = typingStreamStore,
         )
+
+        // 初始化消息二级弹窗与动作处理委托
+        messageActionHandler = MessageActionHandler(
+            activity = this,
+            rootView = binding.root,
+            lifecycleScope = lifecycleScope,
+            onQuoteMessage = { messageId, sender, content, isImage, imageUrl ->
+                viewModel.onEvent(ChatUiEvent.QuoteMessage(
+                    messageId = messageId,
+                    sender = sender,
+                    content = content,
+                    isImage = isImage,
+                    imageUrl = imageUrl,
+                    imageBase64 = null
+                ))
+            },
+            onRevokeMessage = { messageId ->
+                viewModel.onEvent(ChatUiEvent.RevokeMessage(messageId))
+            },
+            onDeleteMessage = { messageId ->
+                viewModel.onEvent(ChatUiEvent.DeleteMessage(messageId))
+            },
+            sharedOkHttpClient = sharedOkHttpClient
+        )
+
+        // 初始化附件选择面板委托：接管"+"按钮、5 个 btnSelectXxx、btnRefreshTools 的状态机与回调路由
+        attachmentPanelController = com.example.chat.ui.chat.attachment.AttachmentPanelController(
+            activity = this,
+            rootContainer = binding.rootContainer,
+            expandMenuContainer = binding.expandMenuContainer,
+            emojiPickerContainer = binding.emojiPickerContainer,
+            btnAttachImage = binding.btnAttachImage,
+            btnSelectImage = binding.btnSelectImage,
+            btnSelectCamera = binding.btnSelectCamera,
+            btnSelectEmoji = binding.btnSelectEmoji,
+            btnSelectVoiceCall = binding.btnSelectVoiceCall,
+            btnSelectFile = binding.btnSelectFile,
+            btnRefreshTools = binding.btnRefreshTools,
+            recyclerEmojiStickers = binding.recyclerEmojiStickers,
+            lifecycleScope = lifecycleScope
+        ).also {
+            it.setup(
+                onImageClick = { hideAttachmentMenuAnd { imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+                onCameraClick = { hideAttachmentMenuAnd { cameraManager.launchCamera() } },
+                onVoiceCallClick = { hideAttachmentMenuAnd {
+                    val roleId = viewModel.uiState.value.currentRole?.id
+                    val intent = android.content.Intent(this, com.example.chat.ui.voicecall.VoiceCallActivity::class.java)
+                    intent.putExtra(com.example.chat.ui.voicecall.VoiceCallActivity.EXTRA_ROLE_ID, roleId)
+                    startActivity(intent)
+                    // 添加过渡动画
+                    overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
+                } },
+                onFileClick = { hideAttachmentMenuAnd { filePickerLauncher.launch(arrayOf("*/*")) } },
+                onAttachLongClick = { viewModel.onEvent(ChatUiEvent.ToggleToolsPanel) },
+                onRefreshToolsClick = { viewModel.onEvent(ChatUiEvent.RefreshTools) },
+                onEmojiStickerSelected = { sticker -> onEmojiStickerSelectedInternal(sticker) }
+            )
+            // 面板展开/收起时滚动消息列表到最新消息
+            it.onPanelToggle = { scrollToBottom() }
+        }
 
         // Set up LocalToolCenter authorization callback
         setupLocalToolCenter()
@@ -343,7 +480,61 @@ class ChatActivity : AppCompatActivity() {
             adapter = filePreviewAdapter
         }
 
-        setupWindowInsets()
+        // 安装键盘/IME 联动控制器，监听 IME 高度变化驱动 UI 联动
+        keyboardInsetsController = KeyboardInsetsController(
+            rootView = binding.rootContainer,
+            inputArea = binding.inputAreaContainer,
+            messagesContainer = binding.messagesContainer,
+            onImeVisibilityChanged = { isKeyboardVisible = it }
+        ).also {
+            // 键盘弹起瞬间强制滚动到末尾，让用户看到最新消息上下文
+            it.onKeyboardShown = {
+                if (adapter.itemCount > 0) {
+                    binding.recyclerMessages.scrollToPosition(adapter.itemCount - 1)
+                }
+            }
+            it.attach()
+        }
+
+        // 初始化错误横幅委托：把 view 的状态渲染与点击透传交给 Controller
+        errorBannerController = ErrorBannerController(
+            bannerView = binding.errorBanner,
+            onAction = { handleErrorAction(it) }
+        )
+
+        // 初始化顶栏委托：状态栏 inset、角色名/typing status 渲染、返回/设置按钮点击
+        topBarController = TopBarController(
+            activity = this,
+            topBar = binding.topBar,
+            btnBack = binding.btnBack,
+            textRoleName = binding.textRoleName,
+            textTypingStatus = binding.textTypingStatus,
+            btnRoleSettings = binding.btnRoleSettings,
+            onBackClicked = {
+                startActivity(Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
+                finish()
+            },
+            onRoleSettingsClicked = { openRoleSettings() }
+        ).also { it.applyStatusBarInset() }
+
+        // 初始化上下文窗口信息条委托
+        contextWindowIndicatorController = ContextWindowIndicatorController(
+            infoBar = binding.contextWindowInfoBar,
+            textInfo = binding.textContextWindowInfo,
+            textModelInfo = binding.textModelInfo
+        )
+
+        // 初始化工具面板委托：工具 chip 列表渲染 + 底部工具调用面板 + JSON 格式化
+        toolPanelController = ToolPanelController(
+            toolsContainer = binding.toolsContainer,
+            chipGroupTools = binding.chipGroupTools,
+            toolCallsContainer = binding.toolCallsContainer,
+            toolCallsProgress = binding.toolCallsProgress,
+            toolCallsList = binding.toolCallsList,
+            inflater = layoutInflater,
+            onToggleTool = { toolName -> viewModel.onEvent(ChatUiEvent.ToggleTool(toolName)) }
+        )
+
         setupUI()
         observeState()
 
@@ -362,22 +553,13 @@ class ChatActivity : AppCompatActivity() {
      * Set up LocalToolCenter authorization callback
      */
     private fun setupLocalToolCenter() {
-        val androidToolCenter = com.example.chat.infra.cli.core.LocalToolCenter.getInstance(this, llmProviderFactory)
+        val androidToolCenter = com.example.chat.infra.cli.core.LocalToolCenter.getInstance(
+            this, llmProviderFactory, preferencesStorage,
+        )
         androidToolCenter.setAuthorizationCallback { operation, targetPackage, onResult ->
             runOnUiThread {
-                // Check if local tool is enabled in settings
-                if (!preferencesStorage.localToolEnabled) {
-                    // Local tool is disabled, deny authorization
-                    android.widget.Toast.makeText(
-                        this@ChatActivity,
-                        "本地工具功能未开启，请在设置中开启",
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                    onResult(false)
-                    return@runOnUiThread
-                }
-
-                // 显示危险操作确认对话框（使用 context 而非 activity，支持后台显示）
+                // localToolEnabled 总开关已在 LocalToolCenter 内部检查；
+                // 这里只负责把弹窗弹起来，rememberToday 由 LocalToolCenter 统一落库。
                 com.example.chat.infra.cli.security.DangerousOperationConfirmDialog.show(
                     context = this@ChatActivity,
                     operation = operation,
@@ -411,8 +593,20 @@ class ChatActivity : AppCompatActivity() {
 
                 // 如果点击在菜单容器之上（空白区域），收起菜单
                 if (touchY < menuTop) {
-                    hideExpandMenu()
-                    hideEmojiPicker()
+                    attachmentPanelController.hideExpand()
+                    attachmentPanelController.hideEmojiPicker()
+                }
+            }
+
+            // 键盘弹起时，点击输入框外的区域关闭键盘
+            if (isKeyboardVisible) {
+                val inputLoc = IntArray(2)
+                binding.inputAreaContainer.getLocationOnScreen(inputLoc)
+                val inputTop = inputLoc[1]
+                if (ev.rawY < inputTop) {
+                    // 点击位置在 inputAreaContainer 之上（即消息区或顶栏），关闭键盘
+                    android.util.Log.d("ChatActivity", "dispatchTouchEvent: hide keyboard, touchY=$ev.rawY, inputTop=$inputTop")
+                    keyboardInsetsController.hideKeyboard()
                 }
             }
 
@@ -420,26 +614,6 @@ class ChatActivity : AppCompatActivity() {
             VoiceMessageViewHolder.hideCurrentTextOverlay()
         }
         return super.dispatchTouchEvent(ev)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.R)
-    private fun setupWindowInsets() {
-        // 监听键盘：在 decor view 上监听 global layout 变化
-        val decorView = window.decorView
-        decorView.viewTreeObserver.addOnGlobalLayoutListener {
-            val decorRect = android.graphics.Rect()
-            decorView.getWindowVisibleDisplayFrame(decorRect)
-
-            val screenHeight = decorView.rootView.height
-            val keyboardHeight = screenHeight - decorRect.bottom
-
-            val isKeyboardVisible = keyboardHeight > screenHeight * 0.15
-
-            val translationY = if (isKeyboardVisible) -keyboardHeight.toFloat() else 0f
-            binding.inputAreaContainer.translationY = translationY
-
-            android.util.Log.d("ChatActivity", "kbH=$keyboardHeight screenH=$screenHeight decorBtm=${decorRect.bottom} visible=$isKeyboardVisible")
-        }
     }
 
     // 音量下键拦截：Agent 执行时按音量下键触发停止
@@ -453,23 +627,116 @@ class ChatActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // 灵动岛切换到内嵌模式：隐藏悬浮窗，状态通过 listener 同步到 typing 视频右侧
+        // 用 onStart/onStop 而非 onResume/onPause：透明授权弹窗（PermissionDialogActivity）
+        // 覆盖时只触发 onPause 不触发 onStop，避免悬浮窗在弹窗时被错误唤起
+        // 注：setEmbeddedMode(true) 内部会同步触发一次 listener 回调（入场快照）；
+        // 如果 ViewModel 刚从 AgentStopSignal 恢复 isTyping=true 但还没拿到 Room Flow 首帧，
+        // 此时 tasks=空 会误清空 typing，置位宽限期跳过这一次。
+        if (viewModel.uiState.value.isTyping) {
+            skipNextEmptyTaskClear = true
+        }
+        floatingLiveIslandManager.addListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(true)
+        // 订阅思考流事件 → 路由到当前 TypingMessageViewHolder
+        thinkingStreamJob = lifecycleScope.launch {
+            thinkingStreamBus.events.collect { event -> dispatchThinkingEvent(event) }
+        }
+        // 延迟一帧后主动同步灵动岛状态到嵌入式卡片，
+        // 解决 Activity 重建后 RecyclerView 尚未完成布局导致 findViewHolderForAdapterPosition 返回 null 的问题
+        // 同时恢复 TypingMessageViewHolder 的视频/终端状态（后台可能触发重绘或 Surface 销毁）
+        binding.recyclerMessages.post {
+            if (viewModel.uiState.value.isTyping) {
+                val count = adapter.itemCount
+                if (count > 0) {
+                    val lastPos = count - 1
+                    val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos)
+                    if (holder is TypingMessageViewHolder) {
+                        holder.restoreState(floatingLiveIslandManager.getCurrentTasks())
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // 灵动岛切换回悬浮窗模式：真正进入后台时才恢复顶部悬浮窗显示
+        floatingLiveIslandManager.removeListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(false)
+        thinkingStreamJob?.cancel()
+        thinkingStreamJob = null
+    }
+
+    /**
+     * 把 ThinkingStreamBus 事件路由到当前 TypingMessageViewHolder
+     *
+     * 同一时刻只有一个 typing 气泡（在列表末尾），按位置查找 ViewHolder。
+     * 找不到（列表未布局完成 / 已退场）时直接丢弃事件——下一帧 chunk 会补上。
+     */
+    private fun dispatchThinkingEvent(event: com.example.chat.core.llm.ThinkingStreamBus.Event) {
+        if (!viewModel.uiState.value.isTyping) return
+        val count = adapter.itemCount
+        if (count == 0) return
+        val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(count - 1)
+                as? TypingMessageViewHolder ?: return
+        when (event) {
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ReasoningChunk ->
+                holder.appendReasoning(event.text)
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ContentChunk ->
+                holder.appendContent(event.text)
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ToolCallProgress -> {
+                // 工具调用流式片段：首帧带 name 时打印一行；参数片段不显示
+                // （参数 JSON 未结束前不合法，且 ReAct 拿到完整 args 后会有独立的 Loading task 进入终端）
+                if (!event.name.isNullOrBlank()) {
+                    holder.appendToolLine("准备 ${event.name}")
+                }
+            }
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.Done -> {
+                // 一轮 LLM 调用结束：不清空终端（后续可能还有工具回合）
+            }
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.Error ->
+                holder.appendError(event.message)
+            is com.example.chat.core.llm.ThinkingStreamBus.Event.ToolEvent ->
+                holder.appendToolLine(event.text, event.isError)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // 更新 Activity 持有的 Intent，使 onResume 中能读取到新数据
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         // Refresh role in case it was edited in RoleConfigActivity
         viewModel.onEvent(ChatUiEvent.RefreshRole)
-        // Update foreground state and hide foreground notification
+        // Refresh model context window in case the model was changed in SettingsActivity
+        viewModel.onEvent(ChatUiEvent.RefreshModelInfo)
+        // Update foreground state
         viewModel.setInForeground(true)
-        ChatBackgroundService.hideNotification(this)
+
+        // 处理转发文件 Intent（从 ForwardBottomSheet 跳转过来）
+        handleForwardFileIntent()
 
         // 共享单例 renderer：前台时把文件选择回调重新指向本界面的 picker
         // 防止从角色 Tab 的 MCP App 返回后回调仍指向 launcher
         viewModel.mcpAppsRenderer.fileChooserCallback = webViewFileChooserCallback
 
-        // 清除该角色的任务通知（无论是通过通知点击还是手动进入）
+        // 隐藏前台通知 + 清除该角色的任务通知（无论是通过通知点击还是手动进入）
         val roleId = viewModel.uiState.value.currentRole?.id
             ?: intent.getStringExtra(EXTRA_ROLE_ID)
-        roleId?.let {
-            NotificationHelper.cancelRecentTaskNotifications(this, it)
+        permissionAndNotificationDelegate.resumeAsForeground(roleId)
+
+        // 从后台切回前台：强制重新绑定 typing indicator，
+        // 避免 ListAdapter 因列表内容未变而不刷新，导致 Surface 失效后视频黑屏。
+        binding.recyclerMessages.post {
+            if (viewModel.uiState.value.isTyping && adapter.itemCount > 0) {
+                adapter.notifyItemChanged(adapter.itemCount - 1)
+            }
         }
     }
 
@@ -482,9 +749,8 @@ class ChatActivity : AppCompatActivity() {
         // Update foreground state and show foreground notification with role info
         viewModel.setInForeground(false)
         val role = viewModel.uiState.value.currentRole
-        ChatBackgroundService.showNotification(
-            context = this,
-            roleName = role?.name ?: "AI助手",
+        permissionAndNotificationDelegate.pauseAsBackground(
+            roleName = role?.name,
             roleAvatar = role?.avatar
         )
 
@@ -497,10 +763,16 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // 解绑 WindowInsets 监听器，避免控制器持有 Activity 引用导致泄漏
+        keyboardInsetsController.detach()
+        // 确保清理灵动岛监听器
+        floatingLiveIslandManager.removeListener(islandStateListener)
+        floatingLiveIslandManager.setEmbeddedMode(false)
         // 悬浮窗（灵动岛）是全局单例，不应在 Activity 销毁时关闭
         // 它需要在后台继续显示工具执行状态
-        // 还原所有悬浮窗
-        MCPAppFloatingManager.getInstance().onActivityDestroy()
+        // 还原所有分屏
+        SplitViewEngine.getInstance().onActivityDestroy()
+        TerminalFloatingManager.getInstance().onActivityDestroy()
         // 清理所有 WebView 资源
         viewModel.mcpAppsRenderer.cleanup()
     }
@@ -535,8 +807,12 @@ class ChatActivity : AppCompatActivity() {
             recycledViewPool.setMaxRecycledViews(8, 10)  // VIEW_TYPE_MCP_APP = 8
         }
 
+        // 注意：点击消息区关闭键盘已统一在 dispatchTouchEvent 中处理（避免 RecyclerView 内部事件拦截）
+
         // Input field
         binding.editTextInput.apply {
+            // 代码显式设置：覆盖 Material3 运行时默认的蓝色选中效果
+            highlightColor = android.graphics.Color.TRANSPARENT
             doAfterTextChanged { text ->
                 updateSendButtonState()
             }
@@ -551,8 +827,8 @@ class ChatActivity : AppCompatActivity() {
             // 点击输入框时收起展开的菜单和表情包选择器
             setOnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) {
-                    hideExpandMenu()
-                    hideEmojiPicker()
+                    attachmentPanelController.hideExpand()
+                    attachmentPanelController.hideEmojiPicker()
                 }
             }
         }
@@ -561,7 +837,7 @@ class ChatActivity : AppCompatActivity() {
         binding.btnSend.setOnClickListener { sendMessage() }
 
         // Setup Compose voice recording overlay
-        setupVoiceRecordingCompose()
+        voiceRecordingController = VoiceRecordingController(binding.voiceRecordingComposeView).also { it.setup() }
 
         // 设置根布局触摸监听器已移除，使用 dispatchTouchEvent 统一处理
 
@@ -577,7 +853,7 @@ class ChatActivity : AppCompatActivity() {
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                         == PackageManager.PERMISSION_GRANTED) {
                         viewModel.onEvent(ChatUiEvent.StartRecording)
-                        showVoiceRecordingOverlay(true)
+                        voiceRecordingController.showOverlay(true)
                     } else {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
@@ -586,7 +862,7 @@ class ChatActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     binding.voiceInputContainer.performClick()
                     viewModel.onEvent(ChatUiEvent.StopRecording)
-                    showVoiceRecordingOverlay(false)
+                    voiceRecordingController.showOverlay(false)
                     true
                 }
                 else -> false
@@ -598,118 +874,44 @@ class ChatActivity : AppCompatActivity() {
             viewModel.onEvent(ChatUiEvent.ToggleSpeaker)
         }
 
-        // Back button - return to role config activity
-        binding.btnBack.setOnClickListener {
-            startActivity(android.content.Intent(this, com.example.chat.ui.role.RoleConfigActivity::class.java))
-            finish()
-        }
-
-        // Role settings button - configure realtime voice for current role
-        binding.btnRoleSettings.setOnClickListener {
-            showRoleRealtimeVoiceDialog()
-        }
+        // Back / Role settings buttons 由 TopBarController 接管
 
         // Menu button - removed, back key handles navigation
 
-        // + button - toggle expand menu
-        binding.btnAttachImage.setOnClickListener {
-            toggleExpandMenu()
-        }
-
-        // Expand menu - select image
-        binding.btnSelectImage.setOnClickListener {
-            hideExpandMenu()
-            imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-
-        // Expand menu - take photo
-        binding.btnSelectCamera.setOnClickListener {
-            hideExpandMenu()
-            cameraManager.launchCamera()
-        }
-
-        // Expand menu - select emoji sticker
-        binding.btnSelectEmoji.setOnClickListener {
-            hideExpandMenu()
-            showEmojiPicker()
-        }
-
-        // Expand menu - voice call
-        binding.btnSelectVoiceCall.setOnClickListener {
-            hideExpandMenu()
-            val roleId = viewModel.uiState.value.currentRole?.id
-            val intent = android.content.Intent(this, com.example.chat.ui.voicecall.VoiceCallActivity::class.java)
-            intent.putExtra(com.example.chat.ui.voicecall.VoiceCallActivity.EXTRA_ROLE_ID, roleId)
-            startActivity(intent)
-            // 添加过渡动画
-            overridePendingTransition(R.anim.fade_in, R.anim.fade_out)
-        }
-
-        // Expand menu - select file
-        binding.btnSelectFile.setOnClickListener {
-            hideExpandMenu()
-            // OpenMultipleDocuments 接受 MIME 数组；用 */* 放开，由解析阶段判定是否支持
-            filePickerLauncher.launch(arrayOf("*/*"))
-        }
+        // + 按钮、5 个 btnSelectXxx、长按 + 按钮、btnRefreshTools 已统一委托给 AttachmentPanelController
+        // 详见 messageActionHandler 之后的 attachmentPanelController 初始化
 
         // Remove quote button
         binding.btnRemoveQuote.setOnClickListener {
             viewModel.onEvent(ChatUiEvent.RemoveQuote)
         }
 
-        // Tools toggle (long press on attach button)
-        binding.btnAttachImage.setOnLongClickListener {
-            viewModel.onEvent(ChatUiEvent.ToggleToolsPanel)
-            true
-        }
-
-        // Remove the old long click listener on attach button (tools panel is now separate)
-        // Tools toggle is now handled differently
-
-        // Refresh tools button
-        binding.btnRefreshTools.setOnClickListener {
-            viewModel.onEvent(ChatUiEvent.RefreshTools)
+        // 初始化消息列表控制器：接管滚动行为、typing 过渡、列表提交、头像更新
+        messageListController = MessageListController(
+            recyclerView = binding.recyclerMessages,
+            adapter = adapter,
+            badgeContainer = binding.badgeNewMessage,
+            badgeText = binding.textNewMessageCount,
+            lifecycleScope = lifecycleScope
+        ).also { controller ->
+            // typing 刚开始时通知 Activity 同步灵动岛状态
+            controller.onTypingStarted = {
+                if (floatingLiveIslandManager.isEmbeddedMode()) {
+                    val count = adapter.itemCount
+                    if (count > 0) {
+                        val lastPos = count - 1
+                        val holder = binding.recyclerMessages.findViewHolderForAdapterPosition(lastPos)
+                        if (holder is TypingMessageViewHolder) {
+                            holder.updateIsland(floatingLiveIslandManager.getCurrentTasks())
+                        }
+                    }
+                }
+            }
+            controller.setupScrollBehavior()
         }
 
         // Load user avatar for chat messages
-        val avatarPath = preferencesStorage.userAvatarPath
-        if (avatarPath != null) {
-            val avatarFile = java.io.File(avatarPath)
-            if (avatarFile.exists()) {
-                adapter.setUserAvatarPath(avatarPath)
-            }
-        }
-    }
-
-    /**
-     * Setup Compose voice recording overlay
-     */
-    private fun setupVoiceRecordingCompose() {
-        binding.voiceRecordingComposeView.setContent {
-            VoiceRecordingOverlay(
-                isVisible = isVoiceRecordingVisible,
-                duration = voiceRecordingDuration,
-                transcriptionText = voiceTranscriptionText
-            )
-        }
-    }
-
-    /**
-     * Show/hide voice recording overlay
-     */
-    private fun showVoiceRecordingOverlay(show: Boolean) {
-        isVoiceRecordingVisible = show
-        if (!show) {
-            voiceRecordingDuration = 0
-            voiceTranscriptionText = ""
-        }
-        binding.voiceRecordingComposeView.isVisible = show
-        binding.voiceRecordingComposeView.setContent {
-            VoiceRecordingOverlay(
-                isVisible = isVoiceRecordingVisible,
-                duration = voiceRecordingDuration,
-                transcriptionText = voiceTranscriptionText
-            )
-        }
+        messageListController.onResumeRefresh(preferencesStorage.userAvatarPath)
     }
 
     /**
@@ -737,6 +939,10 @@ class ChatActivity : AppCompatActivity() {
         imagePreviewAdapter.submitList(newList)
         binding.imagePreviewContainer.isVisible = newList.isNotEmpty()
         updateSendButtonState()
+        // 预览面板显示时，滚动消息列表到底部，确保最新消息可见
+        if (newList.isNotEmpty()) {
+            scrollToBottom()
+        }
     }
 
     private fun handleSelectedFile(uri: Uri) {
@@ -750,10 +956,10 @@ class ChatActivity : AppCompatActivity() {
                         result.reason is FilePreviewManager.ValidationResult.TotalTooLarge -> "文件总大小超过15MB限制"
                         else -> "无法添加该文件"
                     }
-                    Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+                    ToastTop.show(binding.root, msg)
                 }
                 FilePreviewManager.AddResult.CopyFailed -> {
-                    Snackbar.make(binding.root, "文件读取失败", Snackbar.LENGTH_SHORT).show()
+                    ToastTop.show(binding.root, "文件读取失败")
                 }
                 is FilePreviewManager.AddResult.Added -> {
                     updateFilePreview()
@@ -770,132 +976,66 @@ class ChatActivity : AppCompatActivity() {
         filePreviewAdapter.submitList(list)
         binding.filePreviewContainer.isVisible = list.isNotEmpty()
         updateSendButtonState()
-    }
-
-    // Expand menu state
-    private var isExpandMenuVisible = false
-
-    // 布局过渡动画
-    private val layoutTransition = AutoTransition().apply {
-        duration = 150
-    }
-
-    private fun toggleExpandMenu() {
-        if (isExpandMenuVisible) {
-            hideExpandMenu()
-        } else {
-            showExpandMenu()
+        // 预览面板显示时，滚动消息列表到底部，确保最新消息可见
+        if (list.isNotEmpty()) {
+            scrollToBottom()
         }
     }
 
-    private fun showExpandMenu() {
-        if (isExpandMenuVisible) return
-        isExpandMenuVisible = true
-        hideEmojiPicker()
-        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
-        binding.expandMenuContainer.isVisible = true
-    }
-
-    private fun hideExpandMenu() {
-        if (!isExpandMenuVisible) return
-        isExpandMenuVisible = false
-        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
-        binding.expandMenuContainer.isVisible = false
-    }
-
-    // Emoji picker state
-    private var isEmojiPickerVisible = false
-    private var emojiStickerAdapter: EmojiStickerAdapter? = null
-
-    private fun showEmojiPicker() {
-        if (isEmojiPickerVisible) {
-            hideEmojiPicker()
-            return
-        }
-
-        isEmojiPickerVisible = true
-        isExpandMenuVisible = false
-
-        // 隐藏表情包和图片按钮
-        binding.btnSelectEmoji.isVisible = false
-        binding.btnSelectImage.isVisible = false
-
-        // Load emoji stickers if not already loaded (预加载)
-        if (emojiStickerAdapter == null) {
-            lifecycleScope.launch {
-                val stickers = EmojiStickerLoader.loadStickersFromAssets(this@ChatActivity)
-                emojiStickerAdapter = EmojiStickerAdapter(stickers) { sticker ->
-                    onEmojiStickerSelected(sticker)
-                }
-                binding.recyclerEmojiStickers.apply {
-                    layoutManager = GridLayoutManager(this@ChatActivity, 6)
-                    adapter = emojiStickerAdapter
-                }
+    /**
+     * 滚动消息列表到底部，显示最新消息。
+     * 用于预览面板显示、键盘弹起等场景。
+     * 使用 post 延迟执行，确保布局变化完成后再滚动。
+     */
+    private fun scrollToBottom() {
+        if (adapter.itemCount > 0) {
+            // 延迟一帧执行，确保预览面板显示后的布局重测量完成
+            binding.recyclerMessages.post {
+                binding.recyclerMessages.scrollToPosition(adapter.itemCount - 1)
             }
         }
-
-        // 使用 TransitionManager 处理布局过渡，自动添加淡入淡出效果
-        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
-        binding.expandMenuContainer.isVisible = false
-        binding.emojiPickerContainer.isVisible = true
     }
 
-    private fun hideEmojiPicker() {
-        if (!isEmojiPickerVisible) return
-        isEmojiPickerVisible = false
+    // 附件选择面板状态机委托：负责展开菜单（图片/相机/表情/语音通话/文件）和表情包选择器
+    private lateinit var attachmentPanelController: com.example.chat.ui.chat.attachment.AttachmentPanelController
 
-        // 使用 TransitionManager 处理布局过渡，自动添加淡入淡出效果
-        TransitionManager.beginDelayedTransition(binding.rootContainer, layoutTransition)
-        binding.emojiPickerContainer.isVisible = false
-        binding.expandMenuContainer.isVisible = true
-        binding.btnSelectEmoji.isVisible = true
-        binding.btnSelectImage.isVisible = true
-        isExpandMenuVisible = true
+    // 通知与前后台切换委托：onResume 隐藏通知 + 清除任务通知；onPause 显示后台通知
+    private val permissionAndNotificationDelegate by lazy {
+        PermissionAndNotificationDelegate(applicationContext)
     }
 
-    private fun onEmojiStickerSelected(sticker: EmojiSticker) {
-        // Copy emoji sticker to cache and send directly
+    // 工具面板委托：工具 chip 列表渲染 + 底部工具调用面板 + JSON 格式化
+    private lateinit var toolPanelController: ToolPanelController
+
+    /**
+     * 表情包点击发送逻辑（viewModel 注入 + 发送失败 Toast）。
+     * 由 AttachmentPanelController.onEmojiStickerSelected 回调驱动。
+     */
+    private fun onEmojiStickerSelectedInternal(sticker: EmojiSticker) {
         lifecycleScope.launch {
             val cacheUri = EmojiStickerLoader.copyToCache(this@ChatActivity, sticker)
             if (cacheUri != null) {
-                // 发送表情包：text 是 sticker.name（发送给大模型），hideTextInBubble=true（气泡中不显示文字）
-                viewModel.onEvent(ChatUiEvent.SendMessage(sticker.name, listOf(cacheUri.toString()), hideTextInBubble = true))
-                hideEmojiPicker()
+                // 发送表情包：走独立通道，携带完整语义信息（name、description、emotionTags）
+                viewModel.onEvent(ChatUiEvent.SendEmoji(
+                    stickerName = sticker.name,
+                    stickerDescription = sticker.description,
+                    emotionTags = sticker.emotionTags,
+                    imageUri = cacheUri.toString()
+                ))
+                attachmentPanelController.hideEmojiPicker(restoreExpandMenu = false)
             } else {
-                Snackbar.make(binding.root, "表情包发送失败", Snackbar.LENGTH_SHORT).show()
+                ToastTop.show(binding.root, "表情包发送失败")
             }
         }
     }
 
-    private fun submitDisplayMessages(
-        displayMessages: List<ChatUiMessage>,
-        state: ChatUiState,
-        oldItemCount: Int,
-        wasAtBottom: Boolean
-    ) {
-        val newDisplayCount = displayMessages.sumOf { msg ->
-            if (msg.sender == Sender.USER && msg.localImageUri != null && msg.content.isNotBlank() && !msg.hideTextInBubble) 2L else 1L
-        }
-        val hasNewMessages = newDisplayCount > oldItemCount
-
-        adapter.submitList(displayMessages) {
-            val shouldScroll = when {
-                isFirstMessagesLoad && displayMessages.isNotEmpty() -> true
-                wasAtBottom && hasNewMessages -> true
-                state.isTyping && wasAtBottom -> true
-                else -> false
-            }
-            if (shouldScroll) {
-                binding.recyclerMessages.post {
-                    binding.recyclerMessages.post {
-                        scrollToBottomWithImageSupport()
-                    }
-                }
-            }
-            if (isFirstMessagesLoad && displayMessages.isNotEmpty()) {
-                isFirstMessagesLoad = false
-            }
-        }
+    /**
+     * 先收起展开菜单，再执行具体动作。
+     * 用于 btnSelectXxx 的 4 个非表情包入口（图片/相机/语音通话/文件）。
+     */
+    private fun hideAttachmentMenuAnd(action: () -> Unit) {
+        attachmentPanelController.hideExpand()
+        action()
     }
 
     private fun updateSendButtonState() {
@@ -927,6 +1067,68 @@ class ChatActivity : AppCompatActivity() {
         binding.voiceSpeakerContainer.visibility = if (shouldShow) View.GONE else View.VISIBLE
     }
 
+    /**
+     * 处理转发文件 Intent。
+     * 从转发面板跳转过来时携带 EXTRA_FORWARD_FILE_PATH，
+     * 将文件添加到预览区，等待用户确认后发送。
+     */
+    private fun handleForwardFileIntent() {
+        val filePath = intent.getStringExtra(EXTRA_FORWARD_FILE_PATH) ?: return
+        val fileName = intent.getStringExtra(EXTRA_FORWARD_FILE_NAME) ?: return
+
+        // 清除 Intent 数据，避免 onResume 重复处理
+        intent.removeExtra(EXTRA_FORWARD_FILE_PATH)
+        intent.removeExtra(EXTRA_FORWARD_FILE_NAME)
+
+        val file = java.io.File(filePath)
+        if (!file.exists()) {
+            ToastTop.show(binding.root, "转发文件不存在")
+            return
+        }
+
+        lifecycleScope.launch {
+            // 如果携带了角色 ID 且与当前角色不同，先切换角色再添加文件
+            val targetRoleId = intent.getStringExtra(EXTRA_ROLE_ID)
+            if (targetRoleId != null) {
+                val currentRoleId = viewModel.uiState.value.currentRole?.id
+                if (currentRoleId != targetRoleId) {
+                    viewModel.onEvent(ChatUiEvent.SelectRole(targetRoleId))
+                    // 等待角色切换完成（selectRole 内部是异步的，通过状态流观察）
+                    withTimeoutOrNull(3000L) {
+                        viewModel.uiState
+                            .first { state -> state.currentRole?.id == targetRoleId }
+                    }
+                    // 角色切换后清空预览区（不同角色的文件不应混合）
+                    filePreviewManager.clear()
+                    updateFilePreview()
+                }
+            }
+
+            // 将文件添加到预览区（与手动选择文件的流程一致）
+            val uri = Uri.fromFile(file)
+            when (val result = filePreviewManager.addFile(uri)) {
+                is FilePreviewManager.AddResult.Rejected -> {
+                    val msg = when {
+                        result.unsupported -> "不支持解析该文件类型"
+                        result.reason is FilePreviewManager.ValidationResult.TooMany -> "最多只能选择3个文件"
+                        result.reason is FilePreviewManager.ValidationResult.FileTooLarge -> "文件过大，最大支持5MB"
+                        result.reason is FilePreviewManager.ValidationResult.TotalTooLarge -> "文件总大小超过15MB限制"
+                        else -> "无法添加该文件"
+                    }
+                    ToastTop.show(binding.root, msg)
+                }
+                FilePreviewManager.AddResult.CopyFailed -> {
+                    ToastTop.show(binding.root, "文件读取失败")
+                }
+                is FilePreviewManager.AddResult.Added -> {
+                    updateFilePreview()
+                    filePreviewManager.parse(result.file)
+                    updateFilePreview()
+                }
+            }
+        }
+    }
+
     private fun sendMessage() {
         val text = binding.editTextInput.text?.toString() ?: ""
         val imageUris = pendingImageUris.map { it.toString() }
@@ -934,20 +1136,31 @@ class ChatActivity : AppCompatActivity() {
 
         if (text.isBlank() && imageUris.isEmpty() && !hasFiles) return
         if (hasFiles && filePreviewManager.hasFailed()) {
-            Snackbar.make(binding.root, "文件解析失败，请移除或重新选择", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "文件解析失败，请移除或重新选择")
             return
         }
         if (hasFiles && filePreviewManager.isParsing()) {
-            Snackbar.make(binding.root, "文件仍在解析中，请稍候", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "文件仍在解析中，请稍候")
             return
         }
         // 仅把解析成功的文件注入到提示词，解析中 / 解析失败的文件一律排除
+        // 路径使用 localFilePath（工作目录真实路径），LLM 通过此路径读取文件
         val attachedFiles = if (hasFiles) {
             filePreviewManager.files
                 .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
-                .map { AttachedFile(it.uri.path!!, it.fileName, it.fileType, it.fileSize) }
+                .map {
+                    val realPath = it.localFilePath ?: it.uri.path
+                    AttachedFile(realPath ?: "", it.fileName, it.fileType, it.fileSize)
+                }
         } else emptyList()
         val stillHasFileIntent = hasFiles && attachedFiles.isNotEmpty()
+
+        // 保存待同步文件信息：发送成功后异步同步到共享存储（供 Termux/Shizuku 访问）
+        val filesToSync = if (stillHasFileIntent) {
+            filePreviewManager.files
+                .filter { it.parseState == com.example.chat.ui.chat.model.ParseState.SUCCESS }
+                .mapNotNull { f -> f.localFilePath?.let { it to f.fileName } }
+        } else emptyList()
 
         if (stillHasFileIntent) {
             viewModel.onEvent(
@@ -962,10 +1175,21 @@ class ChatActivity : AppCompatActivity() {
         }
 
         binding.editTextInput.text?.clear()
+        // 发送后收起键盘
+        keyboardInsetsController.hideKeyboard()
         pendingImageUris.clear()
         updateImagePreview()
         filePreviewManager.clear()
         updateFilePreview()
+
+        // 异步同步文件到共享存储（失败不影响聊天功能）
+        if (filesToSync.isNotEmpty()) {
+            lifecycleScope.launch {
+                for ((localPath, fileName) in filesToSync) {
+                    filePreviewManager.syncToSharedStorage(localPath, fileName)
+                }
+            }
+        }
     }
 
     private fun observeState() {
@@ -974,11 +1198,10 @@ class ChatActivity : AppCompatActivity() {
                 viewModel.uiState.collect { state ->
                     updateUI(state)
                     // 驱动错误横幅：uiError 为 null 时隐藏，否则显示
-                    val banner = binding.errorBanner
                     if (state.uiError != null) {
-                        banner.show(state.uiError) { action -> handleErrorAction(action) }
+                        errorBannerController.show(state.uiError)
                     } else {
-                        banner.dismiss()
+                        errorBannerController.dismiss()
                     }
                 }
             }
@@ -988,120 +1211,60 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
                 viewModel.uiState.collect { state ->
-                    updateToolCallPill(state)
+                    toolPanelController.updateToolCallsPanel(state)
                 }
             }
         }
     }
-
-    private fun scrollToBottom(animate: Boolean = false) {
-        val itemCount = adapter.itemCount
-        if (itemCount > 0) {
-            val position = itemCount - 1 // 最新消息在最后
-            // 使用 post 确保在列表更新完成后再滚动
-            binding.recyclerMessages.post {
-                if (animate) {
-                    binding.recyclerMessages.smoothScrollToPosition(position)
-                } else {
-                    binding.recyclerMessages.scrollToPosition(position)
-                }
-            }
-        }
-    }
-
-    /**
-     * 滚动到底部，支持图片/表情包消息
-     * 由于图片是异步加载的，需要延迟重新滚动以确保图片加载完成后高度变化能正确处理
-     */
-    private fun scrollToBottomWithImageSupport() {
-        val layoutManager = binding.recyclerMessages.layoutManager as? LinearLayoutManager ?: return
-        val itemCount = adapter.itemCount
-        if (itemCount == 0) return
-
-        val lastPosition = itemCount - 1
-
-        // 第一次滚动：立即滚动到最新消息
-        layoutManager.scrollToPositionWithOffset(lastPosition, 0)
-
-        // 延迟重新滚动：等待图片加载完成后重新调整滚动位置
-        // 图片加载通常需要 100-300ms，这里使用 200ms 延迟
-        binding.recyclerMessages.postDelayed({
-            layoutManager.scrollToPositionWithOffset(lastPosition, 0)
-        }, 200)
-
-        // 再次延迟滚动：确保 GIF 动画表情包也能正确处理
-        binding.recyclerMessages.postDelayed({
-            layoutManager.scrollToPositionWithOffset(lastPosition, 0)
-        }, 500)
-    }
-
-    private var isFirstMessagesLoad = true
-    private var wasTyping = false
 
     private fun updateUI(state: ChatUiState) {
-        // 处理加载遮罩层 - 首次加载完成后淡出，同时消息列表淡入
-        if (!state.isInitialLoading && binding.loadingOverlay.isVisible) {
-            // 消息列表初始透明度为0，加载完成后淡入
-            binding.recyclerMessages.alpha = 0f
-            binding.recyclerMessages.animate()
-                .alpha(1f)
-                .setDuration(300)
-                .start()
 
-            // 加载遮罩层淡出
+        // 处理加载遮罩层 - 首次加载完成后原地淡出，消息列表随后原地淡入
+        // 注意：RecyclerView 首次提交（DiffUtil + 首屏 ViewHolder 绑定）在主线程同步执行，
+        // 若与消息 fade in 在同帧竞争会丢帧。骨架 fade out 期间 alpha=0 用户看不见，
+        // 利用这段时间让首屏绑定完成，再 post 到下一帧启动消息淡入，避开与骨架淡出争抢主线程。
+        if (!state.isInitialLoading && binding.loadingOverlay.isVisible) {
+            // 停止骨架框动画
+            stopSkeletonAnimation()
+            // 消息列表先保持透明，等骨架淡出完成后再原地淡入
+            binding.recyclerMessages.alpha = 0f
+
+            // 加载遮罩层原地淡出（略短于消息淡入，保证骨架先消失）
             binding.loadingOverlay.animate()
                 .alpha(0f)
-                .setDuration(300)
+                .setDuration(180)
                 .withEndAction {
                     binding.loadingOverlay.visibility = View.GONE
                 }
                 .start()
+
+            // 把消息淡入推迟到下一帧，避免与骨架淡出 + RecyclerView 首屏布局同帧竞争主线程
+            binding.recyclerMessages.post {
+                binding.recyclerMessages.animate()
+                    .alpha(1f)
+                    .setDuration(220)
+                    .start()
+            }
         }
 
         // Messages - typing indicator as video in message list
+        // 使用缓存的 TYPING_INDICATOR 对象，避免每次 updateUI 重复分配
         val displayMessages = if (state.isTyping) {
-            state.messages.toList() + ChatUiMessage(
-                id = "typing_indicator",
-                sender = Sender.TYPING,
-                type = "TEXT",
-                content = "",
-                timestamp = System.currentTimeMillis()
-            )
+            state.messages + TYPING_INDICATOR
         } else {
-            state.messages.toList()
+            state.messages
         }
 
-        // typing 结束时先淡出再提交列表
-        val typingJustEnded = wasTyping && !state.isTyping
-        wasTyping = state.isTyping
+        // 提交消息 + typing 过渡（itemAnimator 切换、淡出）由 MessageListController 接管
+        messageListController.submitMessages(displayMessages, state.isTyping)
 
-        if (typingJustEnded) {
-            adapter.fadeOutTyping(binding.recyclerMessages) {
-                submitDisplayMessages(displayMessages, state, oldItemCount = adapter.itemCount, wasAtBottom = true)
-            }
-        } else {
-            // 在 submitList 前记录旧的 itemCount 和用户是否在底部
-            val oldItemCount = adapter.itemCount
-            val lm = binding.recyclerMessages.layoutManager as? LinearLayoutManager
-            val wasAtBottom = lm?.let {
-                val lastVisible = it.findLastVisibleItemPosition()
-                oldItemCount == 0 || lastVisible >= oldItemCount - 3
-            } ?: true
-            submitDisplayMessages(displayMessages, state, oldItemCount, wasAtBottom)
+        // 流式更新时通知 MessageListController（内部转发给 AutoScrollController 节流滚动）
+        if (state.isTyping) {
+            messageListController.onStreamingUpdate()
         }
 
-        // Top bar typing status (类似微信)
-        binding.textTypingStatus.apply {
-            isVisible = state.isTyping
-            text = when {
-                state.isGeneratingImage -> "正在火急火燎的绘制中..."
-                state.typingMessage.isNotBlank() -> state.typingMessage
-                else -> "思考中..."
-            }
-        }
-
-        // 思考时隐藏昵称，不思考时显示昵称
-        binding.textRoleName.isVisible = !state.isTyping
+        // 顶栏状态渲染：typing 状态/角色名 由 TopBarController 接管
+        topBarController.update(state)
 
         // 更新发送/停止按钮状态
         updateSendButtonState()
@@ -1133,47 +1296,37 @@ class ChatActivity : AppCompatActivity() {
         // Voice input mode state
         updateVoiceInputModeUI(state.isVoiceInputMode, state.isRecording)
 
-        // Speaker icon - shows speaker_off when TTS is disabled or speaking, speaker when TTS enabled and idle
-        binding.btnSpeaker.setImageResource(
-            if (!state.ttsEnabled || state.isSpeaking) R.drawable.ic_speaker_off else R.drawable.ic_speaker
-        )
+        // Speaker icon - 防抖：只在状态变化时更新图标
+        val speakerResId = if (!state.ttsEnabled || state.isSpeaking) R.drawable.ic_speaker_off else R.drawable.ic_speaker
+        if (binding.btnSpeaker.tag != speakerResId) {
+            binding.btnSpeaker.setImageResource(speakerResId)
+            binding.btnSpeaker.tag = speakerResId
+        }
 
         // Recording duration timer - update Compose overlay
         if (state.isRecording) {
-            voiceRecordingDuration = state.recordingDuration
-            voiceTranscriptionText = state.liveTranscription  // 实时识别文字
-            binding.voiceRecordingComposeView.setContent {
-                VoiceRecordingOverlay(
-                    isVisible = isVoiceRecordingVisible,
-                    duration = voiceRecordingDuration,
-                    transcriptionText = voiceTranscriptionText
-                )
-            }
+            voiceRecordingController.updateFromState(state.recordingDuration, state.liveTranscription)
         }
 
-        // Role name in title and avatar
+        // Role avatar / context window info（角色名由 TopBarController 渲染）
         state.currentRole?.let { role ->
-            binding.textRoleName.text = role.name
-            // Set bot avatar for chat messages
-            val avatarPath = role.avatar
-            if (avatarPath != null) {
-                val avatarFile = java.io.File(avatarPath)
-                if (avatarFile.exists()) {
-                    adapter.setBotAvatarPath(avatarPath)
-                }
-            }
+            // 上下文窗口信息条（输入区域上方）由 ContextWindowIndicatorController 渲染
+            contextWindowIndicatorController.update(
+                contextWindow = state.contextWindow,
+                modelId = state.modelId,
+                tokensUsed = state.orchestratorTokensUsed
+            )
+            // Set bot avatar for chat messages（用户头像保持不变；只刷新 bot 头像）
+            messageListController.onAvatarPathChanged(userAvatar = null, botAvatar = role.avatar)
         }
 
-        // Speaking indicator
-        binding.speakingIndicator.isVisible = state.isSpeaking
+        // Speaking indicator - 防抖
+        if (binding.speakingIndicator.isVisible != state.isSpeaking) {
+            binding.speakingIndicator.isVisible = state.isSpeaking
+        }
 
         // Tools panel
-        if (state.isToolsExpanded) {
-            binding.toolsContainer.fadeIn(200)
-        } else {
-            binding.toolsContainer.fadeOut(150)
-        }
-        updateToolsChips(state)
+        toolPanelController.update(state)
 
         // Tool calls - 灵动岛悬浮窗由独立的 CREATED 生命周期收集驱动，不在此处更新
 
@@ -1184,31 +1337,49 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 打开会话设置页：会话尚未就绪时给出提示。
+     * 入口由 TopBarController.onRoleSettingsClicked 注入。
+     */
+    private fun openRoleSettings() {
+        val currentSessionId = viewModel.uiState.value.sessionId
+        val role = viewModel.uiState.value.currentRole
+        if (currentSessionId.isBlank() || role == null) {
+            ToastTop.show(binding.root, "当前会话尚未就绪")
+            return
+        }
+        val intent = Intent(this, ChatSessionSettingsActivity::class.java).apply {
+            putExtra(ChatSessionSettingsActivity.EXTRA_SESSION_ID, currentSessionId)
+            putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_ID, role.id)
+            putExtra(ChatSessionSettingsActivity.EXTRA_ROLE_NAME, role.name)
+        }
+        sessionSettingsLauncher.launch(intent)
+    }
+
     private fun showPixelError(message: String) {
-        com.google.android.material.snackbar.Snackbar.make(
-            binding.root,
-            message,
-            com.google.android.material.snackbar.Snackbar.LENGTH_SHORT
-        ).apply {
-            setBackgroundTint(getColor(R.color.error))
-            setTextColor(getColor(R.color.button_text))
-        }.show()
+        ToastTop.show(binding.root, message)
     }
 
     /**
      * 处理 ErrorBannerView 上的动作按钮点击。
      * 动作来自 UiError.actions，由 ErrorPresenter 根据错误类型注入。
+     *
+     * OPEN_SETTINGS 动作按 [action.route] 分发到不同入口：
+     * - [SettingsRoute.APP_DETAILS]：系统应用详情页（用于授权运行时权限）
+     * - [SettingsRoute.DOUBAO_TTS]：豆包 TTS 配置弹窗（直接在当前 Activity 上弹出）
+     * - [SettingsRoute.DOUBAO_ASR]：豆包 ASR 配置（暂未提供专属 UI，fallback）
+     *
+     * 用户点击任何动作都视为已"看见"该错误，统一在分发后清除 uiError，
+     * 避免横幅在动作执行后仍残留在 UI 上。
      */
     private fun handleErrorAction(action: UiErrorAction) {
         when (action.kind) {
-            UiErrorActionKind.DISMISS -> viewModel.onEvent(ChatUiEvent.DismissError)
+            UiErrorActionKind.DISMISS -> {
+                viewModel.onEvent(ChatUiEvent.DismissError)
+                return
+            }
             UiErrorActionKind.RETRY -> viewModel.onEvent(ChatUiEvent.Retry)
-            UiErrorActionKind.OPEN_SETTINGS -> startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", packageName, null)
-                )
-            )
+            UiErrorActionKind.OPEN_SETTINGS -> openSettingsByRoute(action.route)
             UiErrorActionKind.COPY_DETAILS -> {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val text = viewModel.uiState.value.uiError?.technicalDetail
@@ -1220,434 +1391,61 @@ class ChatActivity : AppCompatActivity() {
             }
             else -> {}
         }
+        // 非 DISMISS 动作：用户已通过点击确认错误，先清空 uiError 让横幅退场
+        viewModel.onEvent(ChatUiEvent.DismissError)
     }
 
     /**
-     * 显示指定消息的日志（双击Bot头像触发）
-     */
-    private fun showLogForMessage(messageId: String) {
-        android.util.Log.d("ChatActivity", "showLogForMessage called: $messageId")
-        val intent = android.content.Intent(this, com.example.chat.ui.log.MessageLogActivity::class.java)
-        intent.putExtra(com.example.chat.ui.log.MessageLogActivity.EXTRA_MESSAGE_ID, messageId)
-        startActivity(intent)
-    }
-
-
-    private fun updateToolsChips(state: ChatUiState) {
-        binding.chipGroupTools.removeAllViews()
-
-        if (state.availableTools.isEmpty()) {
-            val emptyChip = Chip(this).apply {
-                text = "无可用工具"
-                isCheckable = false
-                isClickable = false
-            }
-            binding.chipGroupTools.addView(emptyChip)
-            return
-        }
-
-        state.availableTools.forEach { toolWithEnabled ->
-            val tool = toolWithEnabled.tool
-            val chip = Chip(this).apply {
-                text = tool.name
-                isCheckable = true
-                isChecked = state.enabledToolIds.contains(tool.name)
-                setOnCheckedChangeListener { _, _ ->
-                    viewModel.onEvent(ChatUiEvent.ToggleTool(tool.name))
-                }
-                // Show description in tooltip
-                setOnLongClickListener {
-                    Snackbar.make(binding.root, tool.description, Snackbar.LENGTH_SHORT).show()
-                    true
-                }
-            }
-            binding.chipGroupTools.addView(chip)
-        }
-    }
-
-    private fun updateToolCallsPanel(state: ChatUiState) {
-        val hasToolCalls = state.currentToolCalls.isNotEmpty()
-        binding.toolCallsContainer.isVisible = hasToolCalls
-
-        if (!hasToolCalls) return
-
-        // Update progress indicator - hidden when all complete
-        val allComplete = state.currentToolCalls.all { !it.isLoading }
-        binding.toolCallsProgress.isVisible = !allComplete
-
-        // Reuse existing views where possible, update or remove as needed
-        val existingIds = mutableSetOf<String>()
-        val container = binding.toolCallsList
-
-        state.currentToolCalls.forEach { toolCallInfo ->
-            existingIds.add(toolCallInfo.id)
-
-            // Find or create view for this tool call
-            val view = container.findViewWithTag<View>("tool_call_${toolCallInfo.id}")
-                ?: createToolCallView(toolCallInfo.id).also { container.addView(it) }
-
-            updateToolCallView(view, toolCallInfo)
-        }
-
-        // Remove views for tool calls that no longer exist
-        val toRemove = mutableListOf<android.view.View>()
-        for (i in 0 until container.childCount) {
-            val child = container.getChildAt(i)
-            val tag = child.tag as? String
-            if (tag != null && tag.startsWith("tool_call_") && !existingIds.contains(tag.removePrefix("tool_call_"))) {
-                toRemove.add(child)
-            }
-        }
-        toRemove.forEach { container.removeView(it) }
-    }
-
-    private fun createToolCallView(toolCallId: String): android.view.View {
-        val inflater = layoutInflater
-        val view = inflater.inflate(R.layout.item_tool_call, binding.toolCallsList, false)
-        view.tag = "tool_call_$toolCallId"
-        return view
-    }
-
-    private fun updateToolCallView(view: android.view.View, info: ToolCallInfo) {
-        val textToolName = view.findViewById<TextView>(R.id.textToolName)
-        val textToolArguments = view.findViewById<TextView>(R.id.textToolArguments)
-
-        textToolName.text = info.name
-        textToolArguments.text = formatJsonConcise(info.arguments)
-    }
-
-    /**
-     * Update the Live Island (灵动岛) for tool calls
-     * 现代简约设计，显示完整工具名
+     * 根据 [route] 分发到不同的设置入口。
      *
-     * 多轮工具调用支持：
-     * 1. 优先显示正在执行的工具（isLoading=true）
-     * 2. 如果没有正在执行的，显示最后一个完成的工具
-     * 3. 成功/错误状态不自动消失，等待新工具信息或最终回复完成
-     * 4. 最终回复完成时（isLoading=false, isTyping=false, 无工具调用）才隐藏
-     */
-    /**
-     * 更新底部工具调用面板。
+     * 默认（[SettingsRoute.APP_DETAILS] / null）跳转到 **in-app SettingsActivity**，
+     * 而不是系统应用详情页——后者会让用户离开应用，体验割裂。
      *
-     * 灵动岛显示已统一由多任务堆叠系统（ChatViewModel → FloatingLiveIslandManager.setStateMulti）驱动，
-     * 此方法仅负责隐藏底部旧面板，不再直接操作灵动岛。
+     * - [SettingsRoute.DOUBAO_TTS]：直接在当前 Activity 弹出 TTS 配置弹窗（最优 UX）
+     * - [SettingsRoute.DOUBAO_ASR]：跳 in-app 设置页（暂无专属 UI；将来添加 ASR 配置后改为 ASR 弹窗）
+     * - 其它 / 未知：保守 fallback 到 in-app 设置页
      */
-    private fun updateToolCallPill(state: ChatUiState) {
-        // Always hide the bottom panel - we only show in the Live Island now
-        binding.toolCallsContainer.fadeOut(150)
-    }
-
-    private fun formatJsonConcise(json: String): String {
-        return try {
-            val gson = com.google.gson.GsonBuilder().create()
-            val parsed = gson.fromJson(json, Map::class.java)
-            parsed.entries.joinToString(", ") { "${it.key}: ${it.value}" }
-        } catch (e: Exception) {
-            json
+    private fun openSettingsByRoute(route: String?) {
+        when (route) {
+            SettingsRoute.DOUBAO_TTS -> {
+                com.example.chat.ui.settings.helpers.TtsConfigLauncher.show(
+                    activity = this,
+                    secureStorage = secureStorage,
+                    preferencesStorage = preferencesStorage
+                )
+            }
+            SettingsRoute.DOUBAO_ASR,
+            SettingsRoute.APP_DETAILS,
+            null -> startInAppSettings()
+            else -> startInAppSettings()
         }
     }
 
     /**
-     * 显示完整引用消息对话框
+     * 跳转到 in-app 设置页。
+     * 通过 Intent extra 携带目标 section，让 SettingsActivity 自动滚动/聚焦到对应区域。
      */
-    private fun showQuotedMessageDialog(quotedMessage: QuotedMessage) {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_quoted_message, null)
-        val textSender = dialogView.findViewById<TextView>(R.id.textQuoteSender)
-        val textContent = dialogView.findViewById<TextView>(R.id.textQuoteContent)
-        val imageContent = dialogView.findViewById<ImageView>(R.id.imageQuoteContent)
-
-        textSender.text = quotedMessage.sender
-
-        if (quotedMessage.isImage) {
-            // 图片消息：显示图片
-            textContent.visibility = View.GONE
-            imageContent.visibility = View.VISIBLE
-
-            val imageUrl = quotedMessage.imageUrl
-            if (!imageUrl.isNullOrEmpty()) {
-                // 加载图片
-                if (imageUrl.startsWith("/") || imageUrl.startsWith("file://")) {
-                    val path = if (imageUrl.startsWith("file://")) imageUrl.substring(7) else imageUrl
-                    val file = java.io.File(path)
-                    if (file.exists()) {
-                        imageContent.load(file) {
-                            crossfade(true)
-                        }
-                    }
-                } else {
-                    imageContent.load(imageUrl) {
-                        crossfade(true)
-                    }
-                }
-            }
-        } else {
-            // 文字消息：显示文字
-            textContent.visibility = View.VISIBLE
-            imageContent.visibility = View.GONE
-            textContent.text = quotedMessage.content
-        }
-
-        AlertDialog.Builder(this, R.style.PixelDialog)
-            .setView(dialogView)
-            .setPositiveButton("关闭", null)
-            .show()
+    private fun startInAppSettings() {
+        startActivity(Intent(this, SettingsActivity::class.java))
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun showImagePreviewDialog(imageUri: String) {
-        val dialog = Dialog(this, R.style.ImagePreviewDialog)
-        dialog.setContentView(R.layout.dialog_image_preview)
-        dialog.setCancelable(true)
-
-        val imageView = dialog.findViewById<ImageView>(R.id.imagePreviewFull)
-        val rootView = dialog.findViewById<View>(R.id.imagePreviewRoot)
-
-        // 使用 Glide 加载图片（正确处理 picker URI 权限问题）
-        Glide.with(this)
-            .load(imageUri.toUri())
-            .transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade(300))
-            .into(imageView)
-
-        // 蒙版模糊背景
-        dialog.window?.setDimAmount(0.85f)
-
-        // 点击任意位置关闭
-        rootView?.setOnClickListener { dialog.dismiss() }
-        imageView.setOnClickListener { dialog.dismiss() }
-
-        dialog.show()
-
-        // 全屏布局
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
+    /**
+     * 保留为 fallback：当 OPEN_SETTINGS 的 route 明确要求跳到系统应用详情页时使用。
+     * 当前没有任何 error route 使用它，保留以备未来扩展。
+     */
+    @Suppress("unused")
+    private fun startAppDetailsSettings() {
+        startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
         )
     }
 
-    private fun showFilePreviewDialog(filePath: String, fileName: String, fileType: String) {
-        val file = java.io.File(filePath)
-        if (!file.exists()) {
-            com.google.android.material.snackbar.Snackbar.make(binding.root, "文件不存在", com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show()
-            return
-        }
-
-        val dialog = Dialog(this, R.style.FilePreviewDialog)
-        dialog.setContentView(R.layout.dialog_file_preview)
-        dialog.setCancelable(true)
-
-        val textFileName = dialog.findViewById<android.widget.TextView>(R.id.textPreviewFileName)
-        val btnClose = dialog.findViewById<android.widget.ImageButton>(R.id.btnClosePreview)
-        val btnRotate = dialog.findViewById<android.widget.ImageButton>(R.id.btnRotateScreen)
-        val webView = dialog.findViewById<android.webkit.WebView>(R.id.webViewPreview)
-
-        textFileName.text = fileName
-        btnClose.setOnClickListener { dialog.dismiss() }
-
-        // 横屏/竖屏切换
-        val originalOrientation = requestedOrientation
-        btnRotate.setOnClickListener {
-            requestedOrientation = if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
-                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            } else {
-                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            }
-        }
-        dialog.setOnDismissListener {
-            requestedOrientation = originalOrientation
-        }
-
-        // 给顶部栏添加状态栏高度的 paddingTop，避免与系统状态栏重叠
-        val topBar = dialog.findViewById<android.widget.LinearLayout>(R.id.filePreviewTopBar)
-        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        if (statusBarResId > 0) {
-            val statusBarHeight = resources.getDimensionPixelSize(statusBarResId)
-            topBar.setPadding(topBar.paddingLeft, statusBarHeight, topBar.paddingRight, topBar.paddingBottom)
-        }
-
-        webView.settings.apply {
-            javaScriptEnabled = true
-            allowFileAccess = true
-            defaultTextEncodingName = "UTF-8"
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-        }
-
-        // 用两个标记协调：页面加载完成 + 内容解析完成，两者都就绪后注入内容
-        var pageReady = false
-        var parsedContent: String? = null
-
-        fun injectIfReady() {
-            val text = parsedContent ?: return
-            if (!pageReady) return
-            val escaped = text
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t")
-            webView.evaluateJavascript("renderContent(\"$escaped\", \"$fileType\")", null)
-        }
-
-        webView.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
-                pageReady = true
-                injectIfReady()
-            }
-        }
-
-        webView.loadUrl("file:///android_asset/file_preview/preview.html")
-
-        // 异步加载内容：二进制类型（PDF/Office）用 FileParser 解析，文本类型直接读取
-        lifecycleScope.launch {
-            parsedContent = try {
-                val uri = android.net.Uri.fromFile(file)
-                when (fileType.lowercase()) {
-                    "pdf", "docx", "xlsx", "pptx" -> {
-                        val parsed = com.example.chat.infra.file.FileParser.parse(applicationContext, uri, fileType)
-                        parsed.content
-                    }
-                    else -> file.readText(Charsets.UTF_8)
-                }
-            } catch (e: Exception) {
-                "文件解析失败：${e.message}"
-            }
-            injectIfReady()
-        }
-
-        dialog.window?.setDimAmount(0.85f)
-        dialog.show()
-        dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
-    }
-
-    private fun shareFile(filePath: String, fileName: String, fileType: String) {
-        val file = java.io.File(filePath)
-        if (!file.exists()) {
-            com.google.android.material.snackbar.Snackbar.make(binding.root, "文件不存在", com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show()
-            return
-        }
-
-        val uri = androidx.core.content.FileProvider.getUriForFile(
-            this, "${packageName}.fileprovider", file
-        )
-        val mimeType = when (fileType.lowercase()) {
-            "json" -> "application/json"
-            "xml" -> "application/xml"
-            "html", "htm" -> "text/html"
-            "csv" -> "text/csv"
-            "md", "markdown" -> "text/markdown"
-            else -> "text/plain"
-        }
-        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(android.content.Intent.EXTRA_STREAM, uri)
-            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(android.content.Intent.createChooser(intent, "分享文件"))
-    }
-
-    private fun downloadImageToGallery(imageUrl: String?) {
-        if (imageUrl.isNullOrBlank()) {
-            Snackbar.make(binding.root, "图片地址无效", Snackbar.LENGTH_SHORT).show()
-            return
-        }
-
-        lifecycleScope.launch {
-            try {
-                android.util.Log.d("ChatActivity", "Downloading image: $imageUrl")
-
-                val imageBytes: ByteArray
-
-                // 判断是否为本地文件路径
-                if (imageUrl.startsWith("/data/") || imageUrl.startsWith("file://")) {
-                    // 本地文件：直接读取文件
-                    withContext(Dispatchers.IO) {
-                        val file = if (imageUrl.startsWith("file://")) {
-                            java.io.File(imageUrl.removePrefix("file://"))
-                        } else {
-                            java.io.File(imageUrl)
-                        }
-                        if (!file.exists()) {
-                            throw Exception("文件不存在")
-                        }
-                        imageBytes = file.readBytes()
-                    }
-                } else {
-                    // 网络 URL：下载图片
-                    val client = okhttp3.OkHttpClient()
-                    val request = okhttp3.Request.Builder().url(imageUrl).build()
-                    imageBytes = withContext(Dispatchers.IO) {
-                        val response = client.newCall(request).execute()
-                        android.util.Log.d("ChatActivity", "Download response code: ${response.code}")
-
-                        if (!response.isSuccessful) {
-                            throw Exception("HTTP ${response.code}")
-                        }
-
-                        val body = response.body ?: throw Exception("响应为空")
-
-                        val bytes = body.bytes()
-                        if (bytes.isEmpty()) {
-                            throw Exception("图片数据为空")
-                        }
-                        bytes
-                    }
-                }
-
-                android.util.Log.d("ChatActivity", "Image size: ${imageBytes.size}")
-
-                // Determine MIME type from URL
-                val mimeType = when {
-                    imageUrl.contains(".png") -> "image/png"
-                    imageUrl.contains(".jpg") || imageUrl.contains(".jpeg") -> "image/jpeg"
-                    imageUrl.contains(".gif") -> "image/gif"
-                    imageUrl.contains(".webp") -> "image/webp"
-                    else -> "image/png"
-                }
-
-                // Save to gallery using MediaStore
-                val filename = "chat_image_${System.currentTimeMillis()}.jpg"
-                val contentValues = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
-                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Chat")
-                }
-
-                val resolver = contentResolver
-                val imageUri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-
-                if (imageUri == null) {
-                    Snackbar.make(binding.root, "保存失败: 无法创建文件", Snackbar.LENGTH_SHORT).show()
-                    return@launch
-                }
-
-                resolver.openOutputStream(imageUri)?.use { outputStream ->
-                    outputStream.write(imageBytes)
-                } ?: run {
-                    Snackbar.make(binding.root, "保存失败: 无法写入", Snackbar.LENGTH_SHORT).show()
-                    return@launch
-                }
-
-                android.util.Log.d("ChatActivity", "Image saved to: $imageUri")
-                Snackbar.make(binding.root, "图片已保存到相册", Snackbar.LENGTH_LONG)
-                    .setAction("查看") {
-                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                            setDataAndType(imageUri, mimeType)
-                            flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        }
-                        startActivity(intent)
-                    }
-                    .show()
-            } catch (e: Exception) {
-                android.util.Log.e("ChatActivity", "Download failed", e)
-                val errorMsg = e.message ?: e::class.java.simpleName ?: "未知错误"
-                Snackbar.make(binding.root, "下载失败: $errorMsg", Snackbar.LENGTH_SHORT).show()
-            }
-        }
-    }
+    // 注：消息的二级弹窗与动作处理（长按菜单 / 复制 / 引用 / 图片预览 /
+    //     文件预览 / 分享文件 / 下载图片 / 跳转日志）已统一委托给
+    //     MessageActionHandler，本类不再保留这些方法实现。
 
     /**
      * 显示角色实时语音音色配置对话框
@@ -1655,7 +1453,7 @@ class ChatActivity : AppCompatActivity() {
     private fun showRoleRealtimeVoiceDialog() {
         val role = viewModel.uiState.value.currentRole
         if (role == null) {
-            Snackbar.make(binding.root, "请先选择一个角色", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "请先选择一个角色")
             return
         }
 
@@ -1676,7 +1474,126 @@ class ChatActivity : AppCompatActivity() {
         ) { which ->
             val selectedVoice = voices[which].first
             secureStorage.storeRoleRealtimeVoice(role.id, selectedVoice)
-            Snackbar.make(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}", Snackbar.LENGTH_SHORT).show()
+            ToastTop.show(binding.root, "已设置「${role.name}」的语音音色为 ${voices[which].second}")
         }
     }
+
+    // region: MessageInteractionListener 实现
+    // 所有回调委托给 messageActionHandler 处理
+
+    override fun onImageClick(imageUri: String) {
+        messageActionHandler.showImagePreview(imageUri)
+    }
+
+    override fun onImageResourcesClick(imageUris: List<String>, initialIndex: Int) {
+        messageActionHandler.showImagePreview(imageUris, initialIndex)
+    }
+
+    override fun onBotImageClick(imageUrl: String) {
+        messageActionHandler.downloadImage(imageUrl)
+    }
+
+    override fun onBotMessageDoubleClick(messageId: String) {
+        messageActionHandler.showLog(messageId)
+    }
+
+    override fun onMessageLongClick(message: ChatUiMessage, bubbleView: View) {
+        messageActionHandler.showContextMenu(message, bubbleView)
+    }
+
+    override fun onQuoteClick(quotedMessage: QuotedMessage) {
+        messageActionHandler.showQuotedDialog(quotedMessage)
+    }
+
+    override fun onMCPAppReload(serverId: String, uiUri: String, messageId: String) {
+        viewModel.reloadMCPAppUI(serverId, uiUri, messageId)
+    }
+
+    override fun onMCPAppTtlRenew(messageId: String) {
+        viewModel.renewMCPAppTtl(messageId)
+    }
+
+    override fun onFileClick(filePath: String, fileName: String, fileType: String) {
+        messageActionHandler.showFilePreview(filePath, fileName, fileType)
+    }
+
+    override fun onFileLongPress(filePath: String, fileName: String, fileType: String) {
+        messageActionHandler.shareFile(filePath, fileName, fileType)
+    }
+
+    override fun onSkillFileLongPress(skillId: String, filePath: String, fileName: String, fileType: String) {
+        // 来自 SkillGeneratorTool 的文件卡片，长按跳转到技能详情页
+        val intent = Intent(this, SkillManagerActivity::class.java).apply {
+            putExtra(SkillManagerActivity.EXTRA_SKILL_ID, skillId)
+        }
+        startActivity(intent)
+    }
+
+    override fun onFileMessageLongClick(message: ChatUiMessage, bubbleView: View) {
+        messageActionHandler.showFileContextMenu(message, bubbleView)
+    }
+
+    override fun onVoiceMessageLongClick(message: ChatUiMessage, bubbleView: View) {
+        messageActionHandler.showVoiceContextMenu(message, bubbleView)
+    }
+
+    // endregion
+
+    // region 骨架框动画
+
+    /**
+     * 启动骨架框加载动画
+     */
+    private fun startSkeletonAnimation() {
+        val shimmerAnim = android.view.animation.AnimationUtils.loadAnimation(
+            this,
+            R.anim.skeleton_shimmer
+        )
+        // 为骨架框中的每个子 View 启动动画
+        for (i in 0 until binding.loadingOverlay.childCount) {
+            val child = binding.loadingOverlay.getChildAt(i)
+            // 遍历子 View 的所有子元素（嵌套 LinearLayout）
+            if (child is android.view.ViewGroup) {
+                for (j in 0 until child.childCount) {
+                    val subChild = child.getChildAt(j)
+                    subChild?.clearAnimation()
+                    subChild?.startAnimation(shimmerAnim)
+                    // 如果还有嵌套（消息骨架的内部 LinearLayout）
+                    if (subChild is android.view.ViewGroup) {
+                        for (k in 0 until subChild.childCount) {
+                            subChild.getChildAt(k)?.clearAnimation()
+                            subChild.getChildAt(k)?.startAnimation(shimmerAnim)
+                        }
+                    }
+                }
+            } else {
+                child?.clearAnimation()
+                child?.startAnimation(shimmerAnim)
+            }
+        }
+    }
+
+    /**
+     * 停止骨架框加载动画
+     */
+    private fun stopSkeletonAnimation() {
+        for (i in 0 until binding.loadingOverlay.childCount) {
+            val child = binding.loadingOverlay.getChildAt(i)
+            if (child is android.view.ViewGroup) {
+                for (j in 0 until child.childCount) {
+                    val subChild = child.getChildAt(j)
+                    subChild?.clearAnimation()
+                    if (subChild is android.view.ViewGroup) {
+                        for (k in 0 until subChild.childCount) {
+                            subChild.getChildAt(k)?.clearAnimation()
+                        }
+                    }
+                }
+            } else {
+                child?.clearAnimation()
+            }
+        }
+    }
+
+    // endregion
 }

@@ -1,56 +1,46 @@
 package com.example.chat.core.agent.skill
 
 /**
- * Skill 元数据，从 SKILL.md frontmatter 中解析
+ * Skill 元数据，从 SKILL.md frontmatter 中解析（Hermes / Claude Code 精简规范）。
  *
- * 字段命名对齐 Claude Code SKILL.md 规范：
+ * 仅有 4 个字段：
+ * - `name` / `description` 是必填
+ * - `domain` 用于设备控制类 skill 的运行时互斥（a11y vs vision）
+ * - `priority` 用于 system prompt `<available_skills>` 索引排序
+ * - `requirements` 动态脚本型 skill 的 pip 依赖
+ *
  * ```yaml
  * ---
- * name: 新闻查询
- * description: 新闻查询：提供最新、体育、科技、娱乐、健康、财经新闻。
- * allowed-tools: getLatestNews, getSportsNews, getTechNews
- * argument-hint: "[类别]"
- * version: "1.0.0"
+ * name: 天气查询
+ * description: 查询指定城市或当前位置的天气信息
  * metadata:
  *   domain: local
  *   priority: 5
- *   appendable: true
- *   triggerKeywords: [新闻, 资讯, 头条]
+ *   requirements: [requests]
  * ---
  * ```
- *
- * @property name 显示名称
- * @property description 能力描述（用于编排器能力域摘要展示）
- * @property allowedTools 该 skill 需要的工具名列表，为空表示不限制
- * @property argumentHint 用户调用时的参数提示（如 "[类别]"）
- * @property version 版本号
- * @property domain 能力域标识（从 metadata 块提取，如 "local", "mcp"）
- * @property priority 优先级（从 metadata 块提取）
- * @property appendable 是否可与其他 skill 拼接（从 metadata 块提取）
- * @property triggerKeywords 触发关键词列表（从 metadata 块提取，用于任务匹配）
  */
 data class SkillMetadata(
     val name: String = "",
     val description: String = "",
-    val allowedTools: List<String> = emptyList(),
     val argumentHint: String = "",
     val version: String = "",
-    // 从 metadata: 块提取的扩展字段
     val domain: String = "",
     val priority: Int = 0,
-    val appendable: Boolean = false,
-    val triggerKeywords: List<String> = emptyList()
+    val requirements: List<String> = emptyList(),
+    /** 该 skill 被 lazy 激活时需要注入的工具名列表（与旧 allowed-tools 不同——这是"加载时追加"，不是"白名单过滤"） */
+    val tools: List<String> = emptyList(),
+    /**
+     * 可选：本 skill 关联的 MCP App UI 资源 URI（如 `ui://local/schedule-app`）。
+     * 与 @ToolMethod.mcpAppUri 注解声明等价，但声明位点迁到 SKILL.md frontmatter
+     * （脚本型 skill 无 Kotlin 类可挂注解）。格式约束由 SkillLoader 校验。
+     * 空字符串 = 不带 UI，等同不声明。
+     */
+    val ui: String = ""
 )
 
 /**
- * Skill 完整条目：元数据 + 正文内容
- *
- * @property metadata 元数据
- * @property content SKILL.md 正文（剥离 frontmatter 后）
- * @property skillDir skill 目录名（如 "news_query"），即 skill id，用于定位捆绑资源
- * @property scripts scripts/ 目录下的文件名列表
- * @property references references/ 目录下的文件名列表
- * @property assets assets/ 目录下的文件名列表
+ * Skill 完整条目：元数据 + 正文内容 + 捆绑资源列表。
  */
 data class SkillEntry(
     val metadata: SkillMetadata,

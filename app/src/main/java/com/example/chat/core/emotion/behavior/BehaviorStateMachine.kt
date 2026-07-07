@@ -131,43 +131,61 @@ class BehaviorStateMachine @Inject constructor() {
     fun isRestrictedOutputMode(): Boolean = currentParams.isRestrictedOutputMode
 
     /**
-     * 平滑参数变化（非对称阻尼）
+     * 平滑参数变化（非对称阻尼，性格化）
      *
      * 核心原则：
      * - 负面触发（coldness/melancholy 增加）：快，模拟真实情绪反应
      * - 情绪恢复（coldness/melancholy 减少）：慢，需要持续安抚
      * - 正面情绪（warmth/playfulness）：正常平滑
+     * - 阻尼参数根据性格动态调整（敏感型激活快恢复慢，沉稳型激活慢恢复快）
      */
     private fun smoothParams(old: BehaviorParams, new: BehaviorParams): BehaviorParams {
+        val activationFactor = personality.behaviorActivationFactor()
+        val recoveryFactor = personality.behaviorRecoveryFactor()
+
         return BehaviorParams(
             warmth = smoothValueAsymmetric(
                 old.warmth, new.warmth,
-                isNegativeParam = false
+                isNegativeParam = false,
+                activationFactor = activationFactor,
+                recoveryFactor = recoveryFactor
             ),
             coldness = smoothValueAsymmetric(
                 old.coldness, new.coldness,
-                isNegativeParam = true  // 冷淡是负面参数，增加要快
+                isNegativeParam = true,  // 冷淡是负面参数，增加要快
+                activationFactor = activationFactor,
+                recoveryFactor = recoveryFactor
             ),
             playfulness = smoothValueAsymmetric(
                 old.playfulness, new.playfulness,
-                isNegativeParam = false
+                isNegativeParam = false,
+                activationFactor = activationFactor,
+                recoveryFactor = recoveryFactor
             ),
             melancholy = smoothValueAsymmetric(
                 old.melancholy, new.melancholy,
-                isNegativeParam = true  // 忧郁是负面参数，增加要快
+                isNegativeParam = true,  // 忧郁是负面参数，增加要快
+                activationFactor = activationFactor,
+                recoveryFactor = recoveryFactor
             ),
             proactiveness = smoothValueAsymmetric(
                 old.proactiveness, new.proactiveness,
-                isNegativeParam = false
+                isNegativeParam = false,
+                activationFactor = activationFactor,
+                recoveryFactor = recoveryFactor
             ),
             vulnerability = smoothValueAsymmetric(
                 old.vulnerability, new.vulnerability,
-                isNegativeParam = false
+                isNegativeParam = false,
+                activationFactor = activationFactor,
+                recoveryFactor = recoveryFactor
             ),
             lengthPreference = new.lengthPreference, // 离散值不平滑
             emojiFrequency = smoothValueAsymmetric(
                 old.emojiFrequency, new.emojiFrequency,
-                isNegativeParam = false
+                isNegativeParam = false,
+                activationFactor = activationFactor,
+                recoveryFactor = recoveryFactor
             ),
             responseDelayMs = new.responseDelayMs,
             isRestrictedOutputMode = new.isRestrictedOutputMode,
@@ -177,14 +195,21 @@ class BehaviorStateMachine @Inject constructor() {
     }
 
     /**
-     * 非对称平滑单个值
+     * 非对称平滑单个值（性格化版本）
      *
      * @param old 当前值
      * @param new 目标值
      * @param isNegativeParam 是否为负面参数（如 coldness, melancholy）
+     * @param activationFactor 性格相关的激活因子
+     * @param recoveryFactor 性格相关的恢复因子
      * @return 平滑后的值
      */
-    private fun smoothValueAsymmetric(old: Float, new: Float, isNegativeParam: Boolean): Float {
+    private fun smoothValueAsymmetric(
+        old: Float, new: Float,
+        isNegativeParam: Boolean,
+        activationFactor: Float = ACTIVATION_FACTOR,
+        recoveryFactor: Float = RECOVERY_FACTOR
+    ): Float {
         val delta = new - old
 
         // 变化太小，直接返回

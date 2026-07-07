@@ -23,7 +23,9 @@ data class MethodInfo(
     val hasDangerousAnnotation: Boolean,
     val dangerousType: com.example.chat.infra.cli.anno.DangerousOperation?,
     val isSuspend: Boolean = false,  // 是否是 suspend 函数
-    val filledArgs: Map<String, Any?>? = null  // 默认参数填充后的完整参数（仅当有默认参数填充时使用）
+    val filledArgs: Map<String, Any?>? = null,  // 默认参数填充后的完整参数（仅当有默认参数填充时使用）
+    /** @DangerousOp.whitelistMethod 指向的同类方法；存在则按参数判定可跳过授权 */
+    val whitelistMethod: java.lang.reflect.Method? = null
 )
 
 /**

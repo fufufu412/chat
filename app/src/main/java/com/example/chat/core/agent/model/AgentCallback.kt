@@ -1,21 +1,17 @@
 package com.example.chat.core.agent.model
 
-import com.example.chat.core.agent.model.action.AgentAction
-import com.example.chat.core.agent.model.subagent.SubAgentResult
-import com.example.chat.core.agent.model.subagent.SubAgentTask
-
+/**
+ * Agent 执行全过程回调（Planner-First 架构精简版）
+ *
+ * 旧架构的 SubAgent/Parallel/SpawnAgent 等回调已废弃，简化为：
+ * - onLoopStep: 单轮 LLM 调用完成（一次 thought + 可选 tool_calls）
+ * - onFinish: 最终输出
+ * - onTokenTick: token 增量
+ */
 interface AgentCallback {
-    fun onThought(stepIndex: Int, thought: String)
-    fun onActionStart(stepIndex: Int, action: AgentAction)
-    fun onObservation(stepIndex: Int, observation: String)
+    fun onThought(roundIndex: Int, thought: String) {}
+    fun onToolCall(roundIndex: Int, toolName: String, toolArgs: String) {}
+    fun onToolObservation(roundIndex: Int, toolName: String, observation: String) {}
+    fun onTokenTick(roundIndex: Int, cumulatedTokens: Int) {}
     fun onFinish(output: AgentOutput)
-
-    fun onSubAgentStart(stepIndex: Int, task: SubAgentTask) {}
-    fun onSubAgentProgress(stepIndex: Int, subStep: Int, thought: String) {}
-    fun onSubAgentToolCall(stepIndex: Int, toolName: String, args: String) {}
-    fun onSubAgentResult(stepIndex: Int, result: SubAgentResult) {}
-
-    fun onParallelStart(stepIndex: Int, tasks: List<SubAgentTask>) {}
-    fun onParallelProgress(stepIndex: Int, agentIndex: Int, subStep: Int, thought: String) {}
-    fun onParallelResult(stepIndex: Int, results: List<SubAgentResult>) {}
 }

@@ -3,6 +3,8 @@ package com.example.chat.core.protocol.mcpapps.config
 import android.content.Context
 import android.util.Log
 import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -18,21 +20,21 @@ object HTMLPackager {
     private const val TAG = "HTMLPackager"
 
     /**
-     * 包装后 HTML 缓存
-     * 避免对同一资源重复执行 Jsoup.parse + outerHtml
-     * 缓存上限 5MB，TTL 30 分钟（与 MCPAppsUICache 新鲜期对齐）
+     * P1-6: 简化缓存 — 因 assets 资源永不变化，LRU 缓存无需 TTL 或 stale-while-revalidate。
+     * 旧版含 TTL 30min + WrappedHtmlEntry(timestamp)，但 assets 没有版本概念，
+     * 缓存只等 evictAll / 内存压力清空，TTL 检查是无效的开销。
+     * 仍然 5MB 上限避免缓存膨胀。
      */
-    private val wrappedHtmlCache = object : LruCache<String, WrappedHtmlEntry>(5 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: WrappedHtmlEntry): Int =
-            value.wrappedHtml.length * 2
+    private val wrappedHtmlCache = object : LruCache<String, String>(5 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: String): Int = value.length * 2
     }
 
-    private data class WrappedHtmlEntry(
-        val wrappedHtml: String,
-        val timestamp: Long = System.currentTimeMillis()
-    )
-
-    private const val WRAPPED_HTML_TTL_MS = 30 * 60 * 1000L
+    /**
+     * P1-7: mcp-components 文件内容缓存（morandi-pixel.css 609 行 + mcp-components.js 338 行）
+     * assets 永不变化，首次读取后永久缓存直到进程重启或 onTrimMemory 清空。
+     * 避免每次 wrap 都从 assets IO 读相同文件。
+     */
+    private val mcpComponentCache = mutableMapOf<String, String>()
 
     /**
      * HTML 净化策略
@@ -66,7 +68,7 @@ object HTMLPackager {
      * @param hostContext Host 上下文配置，用于 CSS 变量注入
      * @param cacheKey 缓存键，为 null 时不缓存
      */
-    fun wrap(
+    suspend fun wrap(
         html: String,
         context: Context,
         baseUrl: String = "about:blank",
@@ -136,11 +138,21 @@ object HTMLPackager {
             .attr("data-mcp-css", "base")
             .text(CSSGenerator.generateBaseStyles())
 
+        // 5.5 内联 MCP 通用组件（data-mcp-include）
+        // HTML 中可写：
+        //   <style data-mcp-include="mcp-components/morandi-pixel.css"></style>
+        //   <script data-mcp-include="mcp-components/mcp-components.js"></script>
+        // 这里扫描 head 和 body，把 include 标签替换为对应 assets 文件内容
+        // P0-2: IO 部分走 Dispatchers.IO，避免阻塞 CPU 线程
+        inlineMcpIncludes(doc, context)
+
         // 6. 注入 Runtime 脚本（替换 origin 占位符为实际 origin）
+        // P0-2: Runtime 脚本 IO 走 Dispatchers.IO
         val origin = if (instanceId != null) RuntimeScriptProvider.originForInstance(instanceId).trimEnd('/')
                      else RuntimeScriptProvider.defaultOrigin()
+        val runtimeScript = RuntimeScriptProvider.get(context)
         head.appendElement("script").text(
-            RuntimeScriptProvider.get(context).replace("__MCP_APPS_ORIGIN__", origin)
+            runtimeScript.replace("__MCP_APPS_ORIGIN__", origin)
         )
 
         // 确保 <body> 存在
@@ -163,25 +175,76 @@ object HTMLPackager {
 
     // ============ 缓存 API（供 MCPAppsConfig 门面转发） ============
 
-    fun getCached(cacheKey: String): String? {
-        synchronized(wrappedHtmlCache) {
-            val entry = wrappedHtmlCache.get(cacheKey) ?: return null
-            if (System.currentTimeMillis() - entry.timestamp > WRAPPED_HTML_TTL_MS) {
-                wrappedHtmlCache.remove(cacheKey)
-                return null
+    /**
+     * 内联 MCP 通用组件：扫描 `data-mcp-include` 标签，从 assets 读取内容并原地替换。
+     *
+     * 用途：让 MCP App HTML 模块化引用通用 CSS/JS（莫兰迪像素风组件库等）。
+     * 不依赖 WebView 加载额外资源（避免 baseURL 跨域问题）。
+     *
+     * 路径解析：
+     * - `mcp-components/morandi-pixel.css` → `assets/mcp-components/morandi-pixel.css`（直接 assets 路径）
+     * - 绝对路径（以 `/` 开头）去除前导 `/` 后作为 assets 路径
+     *
+     * 注意：HTML 自身已经位于 `assets/mcp-apps/xxx.html`，所以 `data-mcp-include` 写的是
+     * 相对于 assets 根的路径（不是相对于 HTML 文件位置）。
+     */
+    private suspend fun inlineMcpIncludes(doc: Document, context: Context) {
+        val includeAttrs = listOf("style[data-mcp-include]", "script[data-mcp-include]")
+        includeAttrs.forEach { selector ->
+            val elements = doc.select(selector)
+            elements.forEach { el ->
+                val rawPath = el.attr("data-mcp-include").trim()
+                if (rawPath.isBlank()) {
+                    el.remove()
+                    return@forEach
+                }
+                // 直接作为 assets 路径（MCP 通用组件放在 assets/mcp-components/ 下）
+                val assetPath = rawPath.removePrefix("/")
+                // P1-7: 优先走进程级缓存（mcp-components 文件永不变化，避免重复 assets IO）
+                val content = mcpComponentCache[assetPath] ?: withContext(Dispatchers.IO) {
+                    try {
+                        val text = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                        mcpComponentCache[assetPath] = text
+                        text
+                    } catch (e: Exception) {
+                        Log.e(TAG, "inlineMcpIncludes: failed to load asset '$assetPath' (raw='$rawPath')", e)
+                        null
+                    }
+                } ?: run {
+                    el.remove()
+                    return@forEach
+                }
+                Log.d(TAG, "inlineMcpIncludes: inlined $assetPath (${content.length} chars)")
+                val tagName = el.tagName()
+                el.removeAttr("data-mcp-include")
+                // 防御性转义：避免组件内容包含 "宿主标签结束字符串"（如 </style>、</script>）
+                // 导致 Jsoup outerHtml 序列化后被 WebView 误解析
+                val safeContent = if (tagName == "script") {
+                    content.replace("</script", "<\\/script")
+                } else {
+                    content.replace("</style", "<\\/style")
+                }
+                if (tagName == "script") {
+                    el.removeAttr("src")
+                }
+                el.text(safeContent)
             }
-            return entry.wrappedHtml
         }
     }
 
+    // P1-6: 简化缓存 — 直接存储 String，无 TTL 检查
+    fun getCached(cacheKey: String): String? = synchronized(wrappedHtmlCache) {
+        wrappedHtmlCache.get(cacheKey)
+    }
+
     fun putCached(cacheKey: String, html: String) {
-        synchronized(wrappedHtmlCache) {
-            wrappedHtmlCache.put(cacheKey, WrappedHtmlEntry(html))
-        }
+        synchronized(wrappedHtmlCache) { wrappedHtmlCache.put(cacheKey, html) }
     }
 
     fun clearCache() {
         synchronized(wrappedHtmlCache) { wrappedHtmlCache.evictAll() }
+        // P1-7: 同步清除 mcp-components 缓存（防止内存压力下残留）
+        mcpComponentCache.clear()
     }
 
     /**

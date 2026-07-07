@@ -1,0 +1,10 @@
+{
+  "deepseek-chat": 1000000,
+  "deepseek-reasoner": 1000000,
+  "deepseek-v4-pro": 1000000,
+  "deepseek-v4-flash": 1000000,
+  "deepseek-v3": 128000,
+  "deepseek-v3.2": 128000,
+  "deepseek-r1": 128000,
+  "deepseek-coder": 128000
+}

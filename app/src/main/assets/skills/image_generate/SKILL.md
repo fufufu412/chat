@@ -1,12 +1,10 @@
 ---
 name: 图片生成
 description: 根据用户描述生成图片，支持人物参考图和风格控制，同时生成配套文字回复
-allowed-tools: enhanceImagePrompt, generateImage
 metadata:
   domain: local
   priority: 8
-  appendable: false
-  triggerKeywords: [生成图片, 画图, 画一张, 看看你, 想看, 给我看, 你长什么样, 自拍, 穿搭, 帮我画, 来张图, 想要图片]
+  tools: [enhanceImagePrompt, generateImage]
 ---
 
 # 图片生成 Agent

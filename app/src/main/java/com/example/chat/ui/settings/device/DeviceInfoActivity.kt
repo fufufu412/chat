@@ -5,26 +5,19 @@ import android.os.Bundle
 import android.view.MenuItem
 import androidx.appcompat.app.AppCompatActivity
 import com.example.chat.databinding.ActivityDeviceInfoBinding
-import com.example.chat.infra.cli.core.LocalToolCenter
-import com.example.chat.infra.llm.LLMProviderFactory
+import com.example.chat.infra.utils.AppInfoProvider
+import com.example.chat.infra.utils.DeviceInfoProvider
 import dagger.hilt.android.AndroidEntryPoint
-import javax.inject.Inject
 
 @AndroidEntryPoint
 class DeviceInfoActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDeviceInfoBinding
-    private lateinit var toolCenter: LocalToolCenter
-
-    @Inject
-    lateinit var llmProviderFactory: LLMProviderFactory
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityDeviceInfoBinding.inflate(layoutInflater)
         setContentView(binding.root)
-
-        toolCenter = LocalToolCenter.getInstance(this, llmProviderFactory)
 
         setupToolbar()
         loadAppCount()
@@ -43,61 +36,45 @@ class DeviceInfoActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        binding.btnRefreshDeviceInfo.setOnClickListener {
-            loadDeviceInfo()
-        }
-
+        binding.btnRefreshDeviceInfo.setOnClickListener { loadDeviceInfo() }
         binding.btnViewInstalledApps.setOnClickListener {
             startActivity(Intent(this, InstalledAppsActivity::class.java))
         }
-
-        binding.btnRefreshNetworkInfo.setOnClickListener {
-            loadNetworkInfo()
-        }
+        binding.btnRefreshNetworkInfo.setOnClickListener { loadNetworkInfo() }
     }
 
     private fun loadAppCount() {
-        try {
-            val packages = packageManager.getInstalledPackages(0)
-            binding.textAppCount.text = "${packages.size}个应用"
-        } catch (e: Exception) {
-            binding.textAppCount.text = "未知"
-        }
+        binding.textAppCount.text = "${AppInfoProvider.getInstalledApps(this).size}个应用"
     }
 
     private fun loadDeviceInfo() {
-        val deviceTool = toolCenter.getDeviceInfo()
-
-        binding.textDeviceName.text = "设备名称: ${deviceTool.getDeviceName()}"
-        binding.textManufacturer.text = "制造商: ${deviceTool.getManufacturer()}"
-        binding.textModel.text = "型号: ${deviceTool.getModel()}"
-        binding.textAndroidVersion.text = "Android版本: ${deviceTool.getAndroidVersion()}"
-        binding.textSdkVersion.text = "SDK版本: ${deviceTool.getSdkVersion()}"
-        binding.textCpuArch.text = "CPU架构: ${deviceTool.getCpuArch()}"
-        binding.textTotalMemory.text = "总内存: ${formatMemory(deviceTool.getTotalMemory())}"
-        binding.textAvailableMemory.text = "可用内存: ${formatMemory(deviceTool.getAvailableMemory())}"
-        binding.textScreenResolution.text = "屏幕分辨率: ${deviceTool.getScreenResolution()}"
-        binding.textBatteryLevel.text = "电池电量: ${deviceTool.getBatteryLevel()}%"
-        binding.textUniqueId.text = "唯一ID: ${deviceTool.getUniqueDeviceId()}"
+        val ctx = this
+        binding.textDeviceName.text = "设备名称: ${DeviceInfoProvider.getDeviceName()}"
+        binding.textManufacturer.text = "制造商: ${DeviceInfoProvider.getManufacturer()}"
+        binding.textModel.text = "型号: ${DeviceInfoProvider.getModel()}"
+        binding.textAndroidVersion.text = "Android版本: ${DeviceInfoProvider.getAndroidVersion()}"
+        binding.textSdkVersion.text = "SDK版本: ${DeviceInfoProvider.getAndroidSdk()}"
+        binding.textCpuArch.text = "CPU架构: ${DeviceInfoProvider.getHardware()}"
+        val mem = DeviceInfoProvider.getMemInfo(ctx)
+        binding.textTotalMemory.text = "总内存: ${formatMemory(mem["totalMem"] ?: 0L)}"
+        binding.textAvailableMemory.text = "可用内存: ${formatMemory(mem["availMem"] ?: 0L)}"
+        binding.textScreenResolution.text = "屏幕分辨率: ${DeviceInfoProvider.getScreenBrightness(ctx)}/255"
+        binding.textBatteryLevel.text = "电池电量: ${DeviceInfoProvider.getBatteryLevel(ctx)}%"
+        binding.textUniqueId.text = "唯一ID: ${DeviceInfoProvider.getBuildFingerprint()}"
     }
 
     private fun loadNetworkInfo() {
-        val networkTool = toolCenter.getNetworkInfo()
-
-        binding.textNetworkStatus.text = "网络状态: ${if (networkTool.isNetworkConnected()) "已连接" else "未连接"}"
-        binding.textWifiSsid.text = "WiFi名称: ${networkTool.getWifiSsid()}"
-        binding.textWifiRssi.text = "WiFi信号: ${networkTool.getWifiRssi()} dBm"
-        binding.textIpAddress.text = "IP地址: ${networkTool.getIpAddress()}"
+        val ctx = this
+        binding.textNetworkStatus.text = "网络状态: ${if (DeviceInfoProvider.isNetworkConnected(ctx)) "已连接" else "未连接"}"
+        binding.textWifiSsid.text = "WiFi名称: ${DeviceInfoProvider.getWifiSsid(ctx)}"
+        binding.textWifiRssi.text = "WiFi信号: N/A"
+        binding.textIpAddress.text = "IP地址: ${DeviceInfoProvider.getIpAddress(ctx)}"
     }
 
     private fun formatMemory(bytes: Long): String {
         if (bytes <= 0) return "未知"
         val gb = bytes / (1024.0 * 1024.0 * 1024.0)
-        if (gb >= 1) {
-            return String.format("%.2f GB", gb)
-        }
-        val mb = bytes / (1024.0 * 1024.0)
-        return String.format("%.2f MB", mb)
+        return if (gb >= 1) String.format("%.2f GB", gb) else String.format("%.2f MB", bytes / (1024.0 * 1024.0))
     }
 
     override fun onResume() {
@@ -109,10 +86,7 @@ class DeviceInfoActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
-            android.R.id.home -> {
-                finish()
-                true
-            }
+            android.R.id.home -> { finish(); true }
             else -> super.onOptionsItemSelected(item)
         }
     }

@@ -36,6 +36,8 @@ class PromptVariableResolver @Inject constructor() {
                 Sender.USER -> "用户"
                 Sender.BOT -> "助手"
                 Sender.TYPING -> "助手"
+                Sender.TOOL -> "工具"
+                Sender.SYSTEM -> "系统"
             }
             "$role: ${msg.content}"
         }
@@ -107,6 +109,8 @@ class PromptVariableResolver @Inject constructor() {
     fun resolveRoleContext(role: BotRole): Map<String, Any> {
         return mapOf(
             "roleName" to role.name,
+            "roleDescription" to role.description,
+            "hasDescription" to role.description.isNotBlank(),
             "rolePrompt" to role.promptTemplate,
             "hasCustomPrompt" to role.promptTemplate.isNotBlank()
         )

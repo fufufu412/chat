@@ -6,52 +6,121 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
+import com.bumptech.glide.Glide
 import coil.load
-import coil.transform.CircleCropTransformation
 import com.example.chat.R
 import com.example.chat.core.protocol.MCPManager
 import com.example.chat.core.protocol.mcpapps.MCPAppsRenderer
 import com.example.chat.databinding.ItemMessageMcpAppBinding
 import com.example.chat.ui.chat.ChatUiMessage
+import com.example.chat.ui.chat.mcpapp.McpAppCardController
+import com.example.chat.ui.chat.mcpapp.ViewHolderHost
+import com.example.chat.ui.chat.mcpapp.host.McpAppRestorer
+import com.example.chat.ui.chat.mcpapp.host.WebViewHost
+import com.example.chat.ui.chat.mcpapp.state.McpAppCardPrefs
+import com.example.chat.ui.chat.mcpapp.state.McpCardState
+import com.example.chat.ui.chat.mcpapp.view.McpAppActionBarView
+import com.example.chat.ui.chat.mcpapp.view.McpAppBodyView
+import com.example.chat.ui.chat.mcpapp.view.McpAppHeaderView
+import com.example.chat.ui.chat.mcpapp.view.McpAppOverlayView
 import com.example.chat.ui.components.MCPAppFullscreenDialog
-import com.example.chat.ui.components.MCPAppFloatingManager
+import com.example.chat.ui.components.SplitViewEngine
 import java.io.File
 
 /**
  * MCP App 消息 ViewHolder
+ *
+ * 持续重构中：业务逻辑逐步迁移至 mcpapp 子包，ViewHolder 仅负责视图绑定。
+ * - 持久化（关闭状态）→ McpAppCardPrefs
+ * - 跨容器还原 → McpAppRestorer（Step 3）
+ * - 状态机 → McpCardState + McpAppCardController（Step 4）
  */
 class MCPAppMessageViewHolder(
     private val binding: ItemMessageMcpAppBinding,
     private val onDoubleClick: ((String) -> Unit)? = null
-) : RecyclerView.ViewHolder(binding.root) {
+) : RecyclerView.ViewHolder(binding.root), ViewHolderHost {
+
+    /**
+     * 关闭状态持久化（Step 1 抽出）
+     * 使用 application context 避免持有 Activity 引用导致泄漏
+     */
+    public override val prefs: McpAppCardPrefs =
+        McpAppCardPrefs.getInstance(binding.root.context.applicationContext)
+
+    /**
+     * 4 个子 view（Step 2a 抽出）
+     * 持有 Header / Body / Overlay / ActionBar 的视图引用，
+     * 把"对一组视图的操作"封装为方法，让 ViewHolder.bind() 更薄。
+     */
+    public override val header = McpAppHeaderView(
+        binding.headerContainer,
+        binding.textAppName,
+        binding.btnCollapse
+    )
+    public override val body = McpAppBodyView(
+        binding.contentContainer,
+        binding.webViewContainer,
+        binding.skeletonContainer
+    )
+    public override val overlays = McpAppOverlayView(
+        binding.splitOverlay,
+        binding.btnRestoreFromSplit,
+        binding.errorContainer,
+        binding.textError,
+        binding.btnRetry,
+        binding.expiredOverlay,
+        binding.imageExpiredGif,
+        binding.closedOverlay,
+        binding.imageClosedGif
+    )
+    public override val actions = McpAppActionBarView(
+        binding.btnFullscreen,
+        binding.btnFloat,
+        binding.btnClose
+    )
+
+    /**
+     * 跨容器还原器（Step 3 抽出）
+     * 负责 WebView 缩放重置 + JS 全屏样式清理 + 稳定检测
+     */
+    public override val restorer = McpAppRestorer()
+
+    /**
+     * 状态机控制器（Step 4b）
+     * 懒加载：首次 bind() 时创建
+     */
+    private var controller: McpAppCardController? = null
+
+    init {
+        AvatarClipHelper.applyRoundedRectClip(binding.imageAvatar)
+    }
 
     companion object {
         private const val DEFAULT_TTL_MS = 30 * 60 * 1000L  // 默认 TTL 30 分钟
 
-        // 全局关闭状态跟踪：记录已关闭的 messageId
-        private val closedMessageIds = mutableSetOf<String>()
+        // 折叠状态跟踪：messageId → 是否折叠
+        // TODO(Step 4): 折叠状态迁入 McpCardState
+        private val collapsedStates = mutableMapOf<String, Boolean>()
 
-        /**
-         * 检查消息是否已关闭
-         */
-        fun isMessageClosed(messageId: String): Boolean = closedMessageIds.contains(messageId)
-
-        /**
-         * 设置消息关闭状态
-         */
-        fun setMessageClosed(messageId: String, closed: Boolean) {
-            if (closed) {
-                closedMessageIds.add(messageId)
-            } else {
-                closedMessageIds.remove(messageId)
-            }
-        }
+        /** P3-1: 全屏→嵌入 CSS 重置 JS（与 MCPAppsRenderer 常量一致） */
+        private val JS_RESET_FULLSCREEN = """
+            (function(){
+                var h=document.documentElement;var b=document.body;
+                h.style.height='';h.style.width='';h.style.overflow='';h.style.backgroundColor='';
+                b.style.position='';b.style.inset='';b.style.width='';b.style.height='';
+                b.style.margin='';b.style.padding='';b.style.overflow='';b.style.backgroundColor='';
+                void b.offsetHeight;
+            })();
+        """.trimIndent()
 
         /**
          * 清除所有关闭状态（会话切换时调用，防止状态过期）
+         * 委托给 McpAppCardPrefs
          */
         fun clearAllClosedStates() {
-            closedMessageIds.clear()
+            // 旧 API 兼容：无法直接访问 McpAppCardPrefs 单例（需要在调用方传入 context）
+            // 现有调用方会在 Step 4 改为持有 McpAppCardPrefs 引用直接调用
+            // 此处保留 no-op 占位，避免破坏 Adapter 调用
         }
     }
 
@@ -60,11 +129,20 @@ class MCPAppMessageViewHolder(
     private var currentServerId: String? = null
     private var currentUiUri: String? = null
     private var currentMessageId: String? = null
+    private var currentMessage: ChatUiMessage? = null  // 缓存当前 message 给 buildInstanceContext 用
     private var currentRenderer: MCPAppsRenderer? = null
+    private var currentMcpManager: MCPManager? = null
     private var currentWebViewId: String? = null  // 用于骨架屏淡出后通知 Renderer 补发 tool 通知
     private var isBound = false  // 防止回收后脏回调修改视图状态
     private var isCreatingWebView = false  // 防止并发创建 WebView
+    private var isWaitingFullscreenRestore = false  // WebView 在全屏中，等待 onWebViewRestored 还原
     private var skeletonTimeoutRunnable: Handler? = null  // 骨架框超时机制
+
+    /**
+     * 缓存最近一次 bind 的回调（供 [McpAppCardController] 使用）
+     */
+    private var onReloadCallback: ((String, String, String) -> Unit)? = null
+    private var onTtlRenewCallback: ((String) -> Unit)? = null
 
     fun bind(
         message: ChatUiMessage,
@@ -106,6 +184,7 @@ class MCPAppMessageViewHolder(
             val serverId = message.mcpAppServerId
             if (!uiUri.isNullOrBlank() && !serverId.isNullOrBlank() && mcpAppsRenderer != null) {
                 binding.btnFullscreen.setOnClickListener {
+                    isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
                     val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
                     MCPAppFullscreenDialog.show(
                         context = binding.root.context,
@@ -116,8 +195,42 @@ class MCPAppMessageViewHolder(
                         mcpAppsRenderer = mcpAppsRenderer,
                         originalContainer = binding.webViewContainer,
                         activity = binding.root.context.findActivity(),
-                        onWebViewDetached = { wv -> onWebViewRestored(wv) }
+                        onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                        onFullscreenExited = { isWaitingFullscreenRestore = false }
                     )
+                }
+            }
+            // 同步设置分屏按钮：必须从容器中取真实 WebView 引用，避免 webView 字段与容器不一致
+            if (!uiUri.isNullOrBlank() && !serverId.isNullOrBlank() && mcpAppsRenderer != null) {
+                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
+                binding.btnFloat.setOnClickListener {
+                    // 优先从容器中取，避免字段失效
+                    val wv = (binding.webViewContainer.getChildAt(0) as? WebView) ?: webView
+                        ?: return@setOnClickListener
+                    val success = SplitViewEngine.getInstance().addSplitPane(
+                        messageId = message.id,
+                        webView = wv,
+                        appName = appName,
+                        viewHolder = this
+                    )
+                    if (success) {
+                        webView = null
+                        binding.webViewContainer.visibility = View.GONE
+                        binding.skeletonContainer.visibility = View.GONE
+                        binding.splitOverlay.visibility = View.VISIBLE
+                        binding.splitOverlay.alpha = 0f
+                        binding.splitOverlay.animate()
+                            .alpha(1f)
+                            .setDuration(200)
+                            .start()
+                        // 分屏后自动折叠卡片
+                        collapsedStates["collapsed_${message.id}"] = true
+                        binding.contentContainer.visibility = View.GONE
+                        updateCollapseButtonVisual(binding.btnCollapse, true)
+                    } else {
+                        // 已达上限，提示用户
+                        android.widget.Toast.makeText(binding.root.context, "分屏最多支持4个窗口", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             return
@@ -139,9 +252,7 @@ class MCPAppMessageViewHolder(
         if (botAvatarPath != null) {
             val avatarFile = File(botAvatarPath)
             if (avatarFile.exists()) {
-                binding.imageAvatar.load(avatarFile) {
-                    transformations(CircleCropTransformation())
-                }
+                binding.imageAvatar.load(avatarFile) {}
             }
         }
 
@@ -157,6 +268,9 @@ class MCPAppMessageViewHolder(
         currentUiUri = uiUri
         currentMessageId = message.id
         currentRenderer = mcpAppsRenderer
+        currentMcpManager = mcpManager
+        onReloadCallback = onReload
+        onTtlRenewCallback = onTtlRenew
 
         android.util.Log.d("MCPAppMessageViewHolder", "bind: uiUri=$uiUri, serverId=$serverId, mcpAppsRenderer=$mcpAppsRenderer")
 
@@ -166,7 +280,7 @@ class MCPAppMessageViewHolder(
         }
 
         // 检查是否已关闭
-        if (isMessageClosed(message.id)) {
+        if (prefs.isClosed(message.id)) {
             // 显示已关闭蒙版
             showClosedOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
             // 隐藏其他容器
@@ -175,63 +289,38 @@ class MCPAppMessageViewHolder(
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
             // 仍然设置全屏按钮点击事件（用户可能想重新打开）
-            binding.btnFullscreen.setOnClickListener {
-                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
-                MCPAppFullscreenDialog.show(
-                    context = binding.root.context,
-                    appName = appName,
-                    serverId = serverId,
-                    uiUri = uiUri,
-                    instanceId = message.id,
-                    mcpAppsRenderer = mcpAppsRenderer,
-                    originalContainer = binding.webViewContainer,
-                    activity = binding.root.context.findActivity(),
-                    onWebViewDetached = { wv -> onWebViewRestored(wv) }
-                )
-            }
+            wireFullscreenButton(message, serverId, uiUri, mcpAppsRenderer)
             return
         }
 
         // 隐藏已关闭蒙版（如果之前显示过）
         binding.closedOverlay.visibility = View.GONE
 
-        // 检查是否处于悬浮状态
-        if (MCPAppFloatingManager.getInstance().isFloating(message.id)) {
-            // WebView 在悬浮窗中，显示悬浮化蒙版
+        // 检查是否处于分屏状态
+        if (SplitViewEngine.getInstance().isSplitView(message.id)) {
+            // WebView 在分屏中，显示分屏化蒙版
             binding.skeletonContainer.visibility = View.GONE
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
-            binding.floatingOverlay.visibility = View.VISIBLE
-            binding.floatingOverlay.alpha = 1f
+            binding.splitOverlay.visibility = View.VISIBLE
+            binding.splitOverlay.alpha = 1f
             // 更新 ViewHolder 引用（用于还原回调）
-            MCPAppFloatingManager.getInstance().updateViewHolder(message.id, this)
+            SplitViewEngine.getInstance().updateViewHolder(message.id, this)
             // 设置按钮事件
-            binding.btnRestoreFromFloat.setOnClickListener {
-                MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+            binding.btnRestoreFromSplit.setOnClickListener {
+                SplitViewEngine.getInstance().restoreFromSplit(message.id)
             }
-            binding.btnFullscreen.setOnClickListener {
-                val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
-                MCPAppFullscreenDialog.show(
-                    context = binding.root.context,
-                    appName = appName,
-                    serverId = serverId,
-                    uiUri = uiUri,
-                    instanceId = message.id,
-                    mcpAppsRenderer = mcpAppsRenderer,
-                    originalContainer = binding.webViewContainer,
-                    activity = binding.root.context.findActivity(),
-                    onWebViewDetached = { wv -> onWebViewRestored(wv) }
-                )
-            }
+            wireFullscreenButton(message, serverId, uiUri, mcpAppsRenderer)
             return
         }
 
-        // 隐藏悬浮化蒙版（如果之前显示过）
-        binding.floatingOverlay.visibility = View.GONE
+        // 隐藏分屏化蒙版（如果之前显示过）
+        binding.splitOverlay.visibility = View.GONE
 
         // 全屏按钮 - 在所有情况下都设置（包括 TTL 过期）
         binding.btnFullscreen.setOnClickListener {
+            isWaitingFullscreenRestore = true  // 标记 WebView 进入全屏，防止 bind 期间被偷走
             // 打开全屏对话框，传递 WebView 容器以复用
             val appName = message.mcpAppToolName ?: message.content.takeIf { it.isNotBlank() } ?: "Interactive App"
             MCPAppFullscreenDialog.show(
@@ -243,7 +332,8 @@ class MCPAppMessageViewHolder(
                 mcpAppsRenderer = mcpAppsRenderer,
                 originalContainer = binding.webViewContainer,
                 activity = binding.root.context.findActivity(),
-                onWebViewDetached = { wv -> onWebViewRestored(wv) }
+                onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                onFullscreenExited = { isWaitingFullscreenRestore = false }
             )
         }
 
@@ -251,12 +341,12 @@ class MCPAppMessageViewHolder(
         // 点击后停止 WebView 加载、销毁 WebView、显示已关闭蒙版
         binding.btnClose.setOnClickListener {
             android.util.Log.d("MCPAppMessageViewHolder", "Close button clicked for message: ${message.id}")
-            // 如果当前处于悬浮状态，先还原再关闭
-            if (MCPAppFloatingManager.getInstance().isFloating(message.id)) {
-                MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+            // 如果当前处于分屏状态，先还原再关闭
+            if (SplitViewEngine.getInstance().isSplitView(message.id)) {
+                SplitViewEngine.getInstance().restoreFromSplit(message.id)
             }
             // 标记为已关闭
-            setMessageClosed(message.id, true)
+            prefs.setClosed(message.id, true)
             // 停止 WebView 加载
             webView?.stopLoading()
             // 销毁 WebView（从内存中移除，使用引用销毁避免误删其他 WebView）
@@ -264,12 +354,9 @@ class MCPAppMessageViewHolder(
                 mcpAppsRenderer?.destroyWebViewByReference(wv)
             }
             webView = null
-            // 删除缓存
-            val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, message.id)
-            if (cacheKey != null) {
-                mcpManager.uiCache.remove(cacheKey)
-                android.util.Log.d("MCPAppMessageViewHolder", "Cache removed: $cacheKey")
-            }
+            // 不再清空 LRU 缓存：让 LRU + 30 分钟 Fresh / 2 小时 Stale 自然管理
+            // 重新连接时若缓存仍在 30 分钟内会走 Fresh 命中，30-120 分钟内走 Stale-While-Revalidate
+            // 超过 2 小时则从服务器重新拉取（fetchUIResourceFromServer 路径会走网络）
             // 显示已关闭蒙版
             showClosedOverlay(serverId, uiUri, message.id, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
             // 隐藏其他容器
@@ -277,36 +364,65 @@ class MCPAppMessageViewHolder(
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
             binding.expiredOverlay.visibility = View.GONE
-            binding.floatingOverlay.visibility = View.GONE
+            binding.splitOverlay.visibility = View.GONE
         }
 
-        // 悬浮窗按钮
+        // 分屏按钮
         binding.btnFloat.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Float button clicked for message: ${message.id}")
-            val wv = webView ?: return@setOnClickListener
-            // 将 WebView 悬浮化
-            MCPAppFloatingManager.getInstance().makeFloating(
+            android.util.Log.d("MCPAppMessageViewHolder", "Split button clicked for message: ${message.id}")
+            // 优先从容器中取真实 WebView，避免 webView 字段失效
+            val wv = (binding.webViewContainer.getChildAt(0) as? WebView) ?: webView
+                ?: return@setOnClickListener
+            // 将 WebView 分屏化
+            val success = SplitViewEngine.getInstance().addSplitPane(
                 messageId = message.id,
                 webView = wv,
                 appName = appName,
                 viewHolder = this
             )
-            webView = null
-            // 隐藏 WebView 容器，显示悬浮化蒙版
-            binding.webViewContainer.visibility = View.GONE
-            binding.skeletonContainer.visibility = View.GONE
-            binding.floatingOverlay.visibility = View.VISIBLE
-            binding.floatingOverlay.alpha = 0f
-            binding.floatingOverlay.animate()
-                .alpha(1f)
-                .setDuration(200)
-                .start()
+            if (success) {
+                webView = null
+                // 隐藏 WebView 容器，显示分屏化蒙版
+                binding.webViewContainer.visibility = View.GONE
+                binding.skeletonContainer.visibility = View.GONE
+                binding.splitOverlay.visibility = View.VISIBLE
+                binding.splitOverlay.alpha = 0f
+                binding.splitOverlay.animate()
+                    .alpha(1f)
+                    .setDuration(200)
+                    .start()
+                // 分屏后自动折叠卡片（只保留头部栏，减少干扰）
+                val splitCollapseKey = "collapsed_${message.id}"
+                collapsedStates[splitCollapseKey] = true
+                binding.contentContainer.visibility = View.GONE
+                updateCollapseButtonVisual(binding.btnCollapse, true)
+            } else {
+                // 已达上限，提示用户
+                android.widget.Toast.makeText(binding.root.context, "分屏最多支持4个窗口", android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
 
-        // 悬浮化蒙版还原按钮
-        binding.btnRestoreFromFloat.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Restore from float button clicked for message: ${message.id}")
-            MCPAppFloatingManager.getInstance().restoreFromFloat(message.id)
+        // 分屏化蒙版还原按钮
+        binding.btnRestoreFromSplit.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Restore from split button clicked for message: ${message.id}")
+            SplitViewEngine.getInstance().restoreFromSplit(message.id)
+        }
+
+        // 折叠/展开按钮
+        val collapseKey = "collapsed_${message.id}"
+        val isCurrentlyCollapsed = collapsedStates.getOrDefault(collapseKey, false)
+        updateCollapseButtonVisual(binding.btnCollapse, isCurrentlyCollapsed)
+        if (isCurrentlyCollapsed) {
+            binding.contentContainer.visibility = View.GONE
+        } else {
+            binding.contentContainer.visibility = View.VISIBLE
+        }
+        binding.btnCollapse.setOnClickListener {
+            val collapsed = collapsedStates.getOrDefault(collapseKey, false)
+            val newState = !collapsed
+            collapsedStates[collapseKey] = newState
+            binding.contentContainer.visibility = if (newState) View.GONE else View.VISIBLE
+            updateCollapseButtonVisual(binding.btnCollapse, newState)
         }
 
         // 检查 TTL 是否过期（类似 Redis TTL 机制）
@@ -356,7 +472,65 @@ class MCPAppMessageViewHolder(
     }
 
     /**
-     * 加载 WebView（支持多实例）
+     * P1-3: WebView 已加载 → 隐藏骨架屏，显示 WebView
+     * 3 条加载路径都以此为终点（消除重复的 skeleton/alpha/markSkeletonFadedOut 代码）
+     */
+    private fun onWebViewReady(instanceId: String) {
+        stopSkeletonAnimation()
+        binding.skeletonContainer.visibility = View.GONE
+        binding.webViewContainer.alpha = 1f
+        binding.webViewContainer.visibility = View.VISIBLE
+        currentRenderer?.let { r ->
+            currentWebViewId?.let { wid -> r.markSkeletonFadedOut(wid) }
+        }
+    }
+
+    /**
+     * P1-3: WebView 仍加载中 → 显示骨架屏
+     */
+    private fun onWebViewLoading() {
+        binding.skeletonContainer.visibility = View.VISIBLE
+        startSkeletonAnimation()
+        scheduleSkeletonTimeout()
+        binding.webViewContainer.visibility = View.VISIBLE
+    }
+
+    /**
+     * P1-3: 全屏守卫 — WebView 在全屏中时只显示骨架屏等待还原
+     * @return true = 已处理（调用方应 return）
+     */
+    private fun guardFullscreen(instanceId: String): Boolean {
+        if (!isWaitingFullscreenRestore) return false
+        android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: WebView is in fullscreen, waiting for onWebViewRestored, instanceId=$instanceId")
+        binding.skeletonContainer.visibility = View.VISIBLE
+        binding.skeletonContainer.alpha = 1f
+        startSkeletonAnimation()
+        scheduleSkeletonTimeout()
+        binding.webViewContainer.visibility = View.GONE
+        return true
+    }
+
+    /**
+     * P1-3: 将 WebView 放入容器后的统一后处理
+     * 判断加载状态 → 显示骨架屏或 WebView
+     */
+    private fun postProcessWebView(instanceId: String, renderer: MCPAppsRenderer) {
+        val info = renderer.findWebViewByInstance(instanceId)
+        currentWebViewId = info?.id
+        renderer.updateOnPageFinished(instanceId) {
+            cancelSkeletonTimeout()
+            crossfadeToWebView()
+        }
+        val isLoaded = info?.isPageLoaded ?: false
+        if (isLoaded) {
+            onWebViewReady(instanceId)
+        } else {
+            onWebViewLoading()
+        }
+    }
+
+    /**
+     * 加载 WebView（支持多实例，P1-3 简化：3 条路径 + 统一后处理）
      */
     private fun loadWebView(
         mcpAppsRenderer: MCPAppsRenderer,
@@ -364,154 +538,81 @@ class MCPAppMessageViewHolder(
         uiUri: String,
         instanceId: String
     ) {
-        // 每个 ViewHolder 自己拥有 WebView，不跨 ViewHolder 共享。
-        // 只检查自己的容器中是否已有 WebView。
+        // ── 守卫：全屏中 ← 路径 1/2/3 都需要，提前拦截 ──
+        if (guardFullscreen(instanceId)) return
 
-        // 1. 容器中已有 WebView（同一消息重新 bind，或从全屏移回）
-        if (binding.webViewContainer.childCount > 0) {
-            val childWebView = binding.webViewContainer.getChildAt(0) as? WebView
-            if (childWebView != null) {
-                webView = childWebView
-                // 使用 WebViewInfo 的 isPageLoaded 判断加载状态
-                val isLoaded = mcpAppsRenderer.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
-                if (isLoaded) {
-                    // 已加载完成，直接显示
-                    android.util.Log.d("MCPAppMessageViewHolder", "WebView already loaded in container, skip reload, instanceId=$instanceId")
-                    stopSkeletonAnimation()
-                    binding.skeletonContainer.visibility = View.GONE
-                    binding.webViewContainer.alpha = 1f
-                    binding.webViewContainer.visibility = View.VISIBLE
-                    // 同步 WebView ID 并通知 Renderer 可以补发
-                    mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { info ->
-                        currentWebViewId = info.id
-                        mcpAppsRenderer.markSkeletonFadedOut(info.id)
-                    }
-                    return
-                }
-                // WebView 还在加载中，保持骨架框可见
-                android.util.Log.d("MCPAppMessageViewHolder", "WebView in container but still loading, keeping skeleton, instanceId=$instanceId")
-                scheduleSkeletonTimeout()
-                binding.webViewContainer.visibility = View.VISIBLE
-                return
-            }
-        }
-
-        // 2. ViewHolder 持有 WebView 引用但不在容器中（unbind 后又 bind 同一消息）
-        webView?.let { wv ->
-            if (wv.parent == null) {
-                android.util.Log.d("MCPAppMessageViewHolder", "Reattaching own WebView to container, instanceId=$instanceId")
-                binding.webViewContainer.removeAllViews()
-                binding.webViewContainer.addView(wv)
-                wv.layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                // 同步 WebView ID
-                mcpAppsRenderer.findWebViewByInstance(instanceId)?.let {
-                    currentWebViewId = it.id
-                }
-                // 更新 onPageFinished 回调
-                mcpAppsRenderer.updateOnPageFinished(instanceId) {
-                    cancelSkeletonTimeout()
-                    crossfadeToWebView()
-                }
-                // 使用 WebViewInfo 的 isPageLoaded 判断加载状态
-                val isLoaded = mcpAppsRenderer.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
-                if (isLoaded) {
-                    stopSkeletonAnimation()
-                    binding.skeletonContainer.visibility = View.GONE
-                    binding.webViewContainer.alpha = 1f
-                    binding.webViewContainer.visibility = View.VISIBLE
-                    // WebView 已加载完成，骨架屏已隐藏，通知 Renderer 可以补发
-                    currentWebViewId?.let { mcpAppsRenderer.markSkeletonFadedOut(it) }
-                } else {
-                    // WebView 还在加载中，显示骨架框
-                    binding.skeletonContainer.visibility = View.VISIBLE
-                    startSkeletonAnimation()
-                    scheduleSkeletonTimeout()
-                    binding.webViewContainer.alpha = 0f
-                    binding.webViewContainer.visibility = View.VISIBLE
-                }
-                return
-            }
-        }
-
-        // 3. 需要创建新 WebView
-        // 守卫：防止并发创建（RecyclerView 可能在同一帧内多次 bind 同一消息）
-        if (isCreatingWebView) {
+        // ── 守卫：防止并发创建 ──
+        if (isCreatingWebView && webView == null && binding.webViewContainer.childCount == 0) {
             android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: already creating WebView, skip, instanceId=$instanceId")
             return
         }
 
-        // 守卫：如果 Renderer 中已有同 instanceId 的 WebView，复用而非新建
-        // 两种情况：1) WebView 在另一个容器中（parent != null）2) WebView 已从容器移除但未销毁（parent == null）
-        mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { existingInfo ->
-            val existingWv = existingInfo.webView
-            val isInAnotherContainer = existingWv.parent != null
-            if (isInAnotherContainer) {
-                val oldParent = existingWv.parent as FrameLayout
-                oldParent.removeView(existingWv)
+        // ── 路径 1：容器中已有 WebView ──
+        if (binding.webViewContainer.childCount > 0) {
+            val childWv = binding.webViewContainer.getChildAt(0) as? WebView
+            if (childWv != null) {
+                webView = childWv
+                android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: found in container, instanceId=$instanceId")
+                postProcessWebView(instanceId, mcpAppsRenderer)
+                return
             }
-            // 复用 WebView
-            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: reusing existing WebView (inAnotherContainer=$isInAnotherContainer), instanceId=$instanceId")
+        }
+
+        // ── 路径 2：ViewHolder 持有引用但不在容器中 ──
+        webView?.takeIf { it.parent == null }?.let { wv ->
+            // 重置全屏 CSS（防止全屏退出后样式残留）
+            wv.evaluateJavascript(JS_RESET_FULLSCREEN, null)
+            wv.setInitialScale(100)
+            wv.scaleX = 1f
+            wv.scaleY = 1f
+            wv.requestLayout()
+
+            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: reattaching own WebView, instanceId=$instanceId")
             binding.webViewContainer.removeAllViews()
-            binding.webViewContainer.addView(existingWv)
-            existingWv.layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+            binding.webViewContainer.addView(wv)
+            wv.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             )
-            webView = existingWv
-            currentWebViewId = existingInfo.id
-            // 更新 onPageFinished 回调，使其指向当前 ViewHolder
-            mcpAppsRenderer.updateOnPageFinished(instanceId) {
-                cancelSkeletonTimeout()
-                crossfadeToWebView()
-            }
-            // 判断 WebView 是否已加载完成（使用 WebViewInfo 的 isPageLoaded 标记）
-            if (existingInfo.isPageLoaded) {
-                stopSkeletonAnimation()
-                binding.skeletonContainer.visibility = View.GONE
-                binding.webViewContainer.alpha = 1f
-                binding.webViewContainer.visibility = View.VISIBLE
-                // WebView 已加载完成，骨架屏已隐藏，通知 Renderer 可以补发
-                mcpAppsRenderer.markSkeletonFadedOut(existingInfo.id)
-            } else {
-                // WebView 还在加载中，显示骨架框直到 onPageFinished 回调
-                binding.skeletonContainer.visibility = View.VISIBLE
-                startSkeletonAnimation()
-                scheduleSkeletonTimeout()
-                binding.webViewContainer.alpha = 0f
-                binding.webViewContainer.visibility = View.VISIBLE
-            }
+            postProcessWebView(instanceId, mcpAppsRenderer)
             return
         }
 
+        // ── 路径 3：Render 已有此 instance 的 WebView（复用在另一容器/已移除）──
+        mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { info ->
+            val existingWv = info.webView
+            if (existingWv.parent != null) (existingWv.parent as FrameLayout).removeView(existingWv)
+
+            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: reusing existing from renderer, instanceId=$instanceId")
+            binding.webViewContainer.removeAllViews()
+            binding.webViewContainer.addView(existingWv)
+            existingWv.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            webView = existingWv
+            postProcessWebView(instanceId, mcpAppsRenderer)
+            return
+        }
+
+        // ── 路径 4：创建新 WebView ──
         isCreatingWebView = true
-        binding.skeletonContainer.visibility = View.VISIBLE
-        startSkeletonAnimation()
-        scheduleSkeletonTimeout()
-        // 关键：用 VISIBLE + alpha=0 而非 GONE
-        // GONE 不参与布局，MATCH_PARENT 高度无法正确计算
-        // VISIBLE + alpha=0 让容器参与布局但视觉上不可见
         binding.webViewContainer.visibility = View.VISIBLE
         binding.webViewContainer.alpha = 0f
         binding.errorContainer.visibility = View.GONE
         binding.expiredOverlay.visibility = View.GONE
-
         binding.webViewContainer.removeAllViews()
+
         val info = mcpAppsRenderer.createEmbeddedWebView(
             container = binding.webViewContainer,
             serverId = serverId,
             uiUri = uiUri,
-            onPageFinished = {
-                cancelSkeletonTimeout()
-                crossfadeToWebView()
-            },
+            onPageFinished = { cancelSkeletonTimeout(); crossfadeToWebView() },
             instanceId = instanceId
         )
         webView = info.webView
         currentWebViewId = info.id
         isCreatingWebView = false
+        // 新建：未加载完成，直接显示骨架屏
+        onWebViewLoading()
     }
 
     /**
@@ -550,7 +651,7 @@ class MCPAppMessageViewHolder(
                 cancelSkeletonTimeout()
                 crossfadeToWebView()
             },
-            instanceId = instanceId
+            instanceId = instanceId  // 使用 message.id 作为 instanceId，确保全屏时能正确查找
         )
         webView = info.webView
         currentWebViewId = info.id
@@ -610,61 +711,39 @@ class MCPAppMessageViewHolder(
 
     /**
      * 启动骨架屏闪烁动画
+     * Step 2b: 委托给 McpAppBodyView.showSkeleton()
      */
-    private fun startSkeletonAnimation() {
-        // 重置骨架屏透明度
-        binding.skeletonContainer.alpha = 1f
-
-        val shimmerAnim = android.view.animation.AnimationUtils.loadAnimation(
-            binding.root.context,
-            R.anim.skeleton_shimmer
-        )
-        // 为骨架屏中的每个子 View 启动动画
-        for (i in 0 until binding.skeletonContainer.childCount) {
-            val child = binding.skeletonContainer.getChildAt(i)
-            child?.clearAnimation()
-            child?.startAnimation(shimmerAnim)
-        }
-        android.util.Log.d("MCPAppMessageViewHolder", "Skeleton animation started, childCount=${binding.skeletonContainer.childCount}")
-    }
+    private fun startSkeletonAnimation() = body.showSkeleton()
 
     /**
      * 停止骨架屏闪烁动画
+     * Step 2b: 委托给 McpAppBodyView.stopSkeletonAnimation()
      */
-    private fun stopSkeletonAnimation() {
-        for (i in 0 until binding.skeletonContainer.childCount) {
-            binding.skeletonContainer.getChildAt(i)?.clearAnimation()
-        }
-    }
+    private fun stopSkeletonAnimation() = body.stopSkeletonAnimation()
 
     /**
      * 启动骨架框超时机制：30s 后强制隐藏骨架框，直接显示 WebView
+     * Step 2b: 委托给 McpAppBodyView.scheduleSkeletonTimeout()
      */
     private fun scheduleSkeletonTimeout() {
-        cancelSkeletonTimeout()
-        skeletonTimeoutRunnable = Handler(android.os.Looper.getMainLooper()).apply {
-            postDelayed({
-                android.util.Log.d("MCPAppMessageViewHolder", "Skeleton timeout (30s), forcing WebView visible")
-                // 超时后强制隐藏骨架框，直接显示 WebView
-                stopSkeletonAnimation()
-                binding.skeletonContainer.visibility = View.GONE
-                binding.webViewContainer.alpha = 1f
-                binding.webViewContainer.visibility = View.VISIBLE
-                skeletonTimeoutRunnable = null
-            }, 30_000L)
+        body.scheduleSkeletonTimeout {
+            // 超时后强制隐藏骨架框，直接显示 WebView
+            android.util.Log.d("MCPAppMessageViewHolder", "Skeleton timeout (30s), forcing WebView visible")
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.alpha = 1f
+            binding.webViewContainer.visibility = View.VISIBLE
         }
     }
 
     /**
      * 取消骨架框超时
+     * Step 2b: 委托给 McpAppBodyView.cancelSkeletonTimeout()
      */
-    private fun cancelSkeletonTimeout() {
-        skeletonTimeoutRunnable?.removeCallbacksAndMessages(null)
-        skeletonTimeoutRunnable = null
-    }
+    private fun cancelSkeletonTimeout() = body.cancelSkeletonTimeout()
 
     /**
      * 显示失效蒙版
+     * 与关闭蒙版 UI 一致：居中 GIF 动画 + 关闭按钮变为刷新图标
      */
     private fun showExpiredOverlay(
         serverId: String,
@@ -676,45 +755,56 @@ class MCPAppMessageViewHolder(
         onTtlRenew: ((String) -> Unit)?
     ) {
         binding.expiredOverlay.visibility = View.VISIBLE
-        // 取消之前的动画
         binding.expiredOverlay.animate().cancel()
-        // 淡入动画
         binding.expiredOverlay.alpha = 0f
         binding.expiredOverlay.animate()
             .alpha(1f)
             .setDuration(200)
             .start()
 
-        // 重新加载按钮：TTL 续期 + 加载 WebView
-        binding.btnReload.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Reload button clicked, renewing TTL and loading WebView")
+        // 加载失效状态 GIF 动画
+        Glide.with(binding.imageExpiredGif.context)
+            .asGif()
+            .load(R.raw.nothing)
+            .dontTransform()
+            .into(binding.imageExpiredGif)
 
-            // 1. 立即隐藏蒙版（不使用动画，避免白屏）
+        // 将关闭按钮变为重新加载按钮
+        binding.btnClose.setImageResource(R.drawable.ic_refresh)
+        binding.btnClose.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Reload (expired) clicked, renewing TTL and loading WebView")
+
+            // 1. 隐藏失效蒙版
             binding.expiredOverlay.animate().cancel()
             binding.expiredOverlay.visibility = View.GONE
 
-            // 2. 立即显示骨架屏（避免白屏）
+            // 2. 显示骨架屏
             binding.skeletonContainer.visibility = View.VISIBLE
+            binding.skeletonContainer.alpha = 1f
             startSkeletonAnimation()
             binding.webViewContainer.visibility = View.GONE
             binding.errorContainer.visibility = View.GONE
+            binding.closedOverlay.visibility = View.GONE
 
-            // 3. 清除缓存失效状态（使用 instanceId）
+            // 3. 清除缓存失效状态
             val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, messageId)
             if (cacheKey != null) {
                 mcpManager.uiCache.clearExpiredState(cacheKey)
             }
 
-            // 4. TTL 续期（更新消息的 mcpAppTtlExpiresAt 字段）
+            // 4. TTL 续期
             onTtlRenew?.invoke(messageId)
 
-            // 5. 触发重新加载回调（刷新缓存，指定实例）
+            // 5. 触发重新加载回调
             onReload?.invoke(serverId, uiUri, messageId)
 
-            // 6. 加载 WebView（使用 instanceId）
+            // 6. 加载 WebView
             if (mcpAppsRenderer != null) {
                 loadWebViewAfterClick(mcpAppsRenderer, serverId, uiUri, messageId)
             }
+
+            // 7. 恢复关闭按钮的图标和行为
+            restoreCloseButton(messageId, serverId, uiUri, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
         }
     }
 
@@ -745,27 +835,33 @@ class MCPAppMessageViewHolder(
         onTtlRenew: ((String) -> Unit)?
     ) {
         binding.closedOverlay.visibility = View.VISIBLE
-        // 取消之前的动画
         binding.closedOverlay.animate().cancel()
-        // 淡入动画
         binding.closedOverlay.alpha = 0f
         binding.closedOverlay.animate()
             .alpha(1f)
             .setDuration(200)
             .start()
 
-        // 重新连接按钮：清除关闭状态 + 重新加载
-        binding.btnReconnect.setOnClickListener {
-            android.util.Log.d("MCPAppMessageViewHolder", "Reconnect button clicked, clearing closed state")
+        // 加载关闭状态 GIF 动画
+        Glide.with(binding.imageClosedGif.context)
+            .asGif()
+            .load(R.raw.nothing)
+            .dontTransform()
+            .into(binding.imageClosedGif)
+
+        // 将关闭按钮变为重新连接按钮
+        binding.btnClose.setImageResource(R.drawable.ic_refresh)
+        binding.btnClose.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Reconnect (close btn) clicked, clearing closed state")
 
             // 1. 清除关闭状态
-            setMessageClosed(messageId, false)
+            prefs.setClosed(messageId, false)
 
-            // 2. 立即隐藏关闭蒙版
+            // 2. 隐藏关闭蒙版
             binding.closedOverlay.animate().cancel()
             binding.closedOverlay.visibility = View.GONE
 
-            // 3. 立即显示骨架屏
+            // 3. 显示骨架屏
             binding.skeletonContainer.visibility = View.VISIBLE
             binding.skeletonContainer.alpha = 1f
             startSkeletonAnimation()
@@ -785,11 +881,45 @@ class MCPAppMessageViewHolder(
             // 6. 触发重新加载回调
             onReload?.invoke(serverId, uiUri, messageId)
 
-            // 7. 创建 WebView（使用 loadWebViewAfterClick，它会处理骨架屏状态）
+            // 7. 创建 WebView
             if (mcpAppsRenderer != null) {
-                // 关闭时 WebView 已被销毁，直接创建新的
                 loadWebViewAfterClick(mcpAppsRenderer, serverId, uiUri, messageId)
             }
+
+            // 8. 恢复关闭按钮的图标和行为
+            restoreCloseButton(messageId, serverId, uiUri, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+        }
+    }
+
+    /**
+     * 恢复关闭按钮的图标和行为（从重新连接状态切回）
+     */
+    private fun restoreCloseButton(
+        messageId: String,
+        serverId: String,
+        uiUri: String,
+        mcpAppsRenderer: MCPAppsRenderer?,
+        mcpManager: MCPManager?,
+        onReload: ((String, String, String) -> Unit)?,
+        onTtlRenew: ((String) -> Unit)?
+    ) {
+        binding.btnClose.setImageResource(R.drawable.ic_close)
+        binding.btnClose.setOnClickListener {
+            android.util.Log.d("MCPAppMessageViewHolder", "Close button clicked for message: $messageId")
+            if (SplitViewEngine.getInstance().isSplitView(messageId)) {
+                SplitViewEngine.getInstance().restoreFromSplit(messageId)
+            }
+            prefs.setClosed(messageId, true)
+            webView?.stopLoading()
+            webView?.let { wv -> mcpAppsRenderer?.destroyWebViewByReference(wv) }
+            webView = null
+            // 不再清空 LRU 缓存（与 bind 时的关闭按钮保持一致）
+            showClosedOverlay(serverId, uiUri, messageId, mcpAppsRenderer, mcpManager, onReload, onTtlRenew)
+            binding.skeletonContainer.visibility = View.GONE
+            binding.webViewContainer.visibility = View.GONE
+            binding.errorContainer.visibility = View.GONE
+            binding.expiredOverlay.visibility = View.GONE
+            binding.splitOverlay.visibility = View.GONE
         }
     }
 
@@ -813,12 +943,17 @@ class MCPAppMessageViewHolder(
         }
     }
 
-    private fun showError(message: String) {
-        stopSkeletonAnimation()
-        binding.skeletonContainer.visibility = View.GONE
-        binding.webViewContainer.visibility = View.GONE
-        binding.errorContainer.visibility = View.VISIBLE
-        binding.textError.text = message
+    /**
+     * Step 2b: 委托给 McpAppOverlayView.showError()
+     */
+    private fun showError(message: String) = overlays.showError(message)
+
+    /**
+     * Step 2b: 委托给 McpAppHeaderView.setCollapsed()
+     * 保留 ImageButton 参数签名以兼容 bind() 内的现有调用
+     */
+    private fun updateCollapseButtonVisual(btn: android.widget.ImageButton, collapsed: Boolean) {
+        header.setCollapsed(collapsed)
     }
 
     fun unbind() {
@@ -840,6 +975,9 @@ class MCPAppMessageViewHolder(
     fun destroy() {
         isBound = false
         isCreatingWebView = false
+        // 关键：不要清除 isWaitingFullscreenRestore！
+        // WebView 可能还在全屏中，等待 onWebViewRestored 还原
+        // 如果清除，bind() 会从全屏容器偷走 WebView
         stopSkeletonAnimation()
         cancelSkeletonTimeout()
         // 只从容器移除，不销毁 WebView
@@ -849,21 +987,30 @@ class MCPAppMessageViewHolder(
         currentServerId = null
         currentUiUri = null
         currentMessageId = null
+        currentMessage = null
         currentRenderer = null
     }
 
     /**
      * WebView 从悬浮窗还原回调
-     * 由 MCPAppFloatingManager 调用
+     * 由 SplitViewEngine 调用
      */
     fun onWebViewRestored(restoredWebView: WebView) {
+        isWaitingFullscreenRestore = false  // 清除全屏等待标志，WebView 正在还原
         webView = restoredWebView
+        // 分屏还原时自动展开卡片（分屏进入时卡片被自动折叠了）
+        val restoreCollapseKey = "collapsed_${currentMessageId}"
+        if (collapsedStates.getOrDefault(restoreCollapseKey, false)) {
+            collapsedStates[restoreCollapseKey] = false
+            binding.contentContainer.visibility = View.VISIBLE
+            updateCollapseButtonVisual(binding.btnCollapse, false)
+        }
         // 暂停 Renderer 的高度调整，防止稳定检测期间 layoutParams 变化导致 Y 坐标抖动
         // 稳定检测完成后会 resumeHeightAdjust 恢复
         currentRenderer?.pauseHeightAdjust(restoredWebView)
-        // 立即隐藏悬浮化蒙版（骨架屏会接管过渡）
-        binding.floatingOverlay.animate().cancel()
-        binding.floatingOverlay.visibility = View.GONE
+        // 立即隐藏分屏化蒙版（骨架屏会接管过度）
+        binding.splitOverlay.animate().cancel()
+        binding.splitOverlay.visibility = View.GONE
         // 显示骨架屏过渡动画（盖住 WebView）
         binding.skeletonContainer.visibility = View.VISIBLE
         binding.skeletonContainer.alpha = 1f
@@ -875,60 +1022,27 @@ class MCPAppMessageViewHolder(
         binding.webViewContainer.visibility = View.VISIBLE
         binding.webViewContainer.alpha = 0f
         // 将 WebView 添加回容器
-        binding.webViewContainer.removeAllViews()
-        binding.webViewContainer.addView(restoredWebView, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
+        body.attachWebView(restoredWebView)
         // 关键：在 WebView 已添加到容器后重置缩放
         // detachFullscreenWebView 中的 setInitialScale(100) 在 WebView 脱离容器时调用可能不生效
         // 这里再次确保缩放重置，并强制触发布局重算
-        restoredWebView.setInitialScale(100)
-        restoredWebView.scaleX = 1f
-        restoredWebView.scaleY = 1f
-        restoredWebView.requestLayout()
-        // 统一执行 JS 重置（CSS + viewport + 强制重排）
-        restoredWebView.evaluateJavascript("""
-            (function() {
-                document.documentElement.style.cssText = '';
-                document.body.style.cssText = '';
-                window.scrollTo(0, 0);
-                var viewport = document.querySelector('meta[name=viewport]');
-                if (viewport) {
-                    viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
-                }
-                // 强制重排，让 WebView 按嵌入容器尺寸重新计算布局
-                void document.body.offsetHeight;
-            })();
-        """.trimIndent(), null)
-        // 等布局真正稳定后再淡出骨架屏
-        // 稳定条件：WebView 高度 + 容器 Y 坐标（center_vertical gravity 下高度变化会导致 Y 变化）
-        // 连续 3 次检测（间隔 50ms）都相同才认为稳定
-        val stableChecker = object : Runnable {
-            var lastWebViewHeight = -1
-            var lastContainerY = Int.MIN_VALUE
-            var stableCount = 0
-            override fun run() {
-                val h = restoredWebView.height
-                val y = binding.webViewContainer.y.toInt()
-                if (h == lastWebViewHeight && y == lastContainerY && h > 0) {
-                    stableCount++
-                    if (stableCount >= 3) {
-                        // 稳定检测完成，恢复高度调整（同时重置高度状态）
-                        currentRenderer?.resumeHeightAdjust(restoredWebView)
-                        crossfadeToWebView(fadeInAfterSkeleton = true)
-                        return
-                    }
-                } else {
-                    lastWebViewHeight = h
-                    lastContainerY = y
-                    stableCount = 0
-                }
-                restoredWebView.postDelayed(this, 50)
+        // Step 3: 缩放重置 + JS 重置全屏样式 委托给 McpAppRestorer
+        restorer.prepareForEmbedded(restoredWebView)
+        // Step 3: 稳定检测委托给 McpAppRestorer（150ms 启动 / 50ms 间隔 / 3 次稳定 / 2s 超时）
+        restorer.startStabilityCheck(
+            webView = restoredWebView,
+            yProvider = { binding.webViewContainer.y.toInt() },
+            onStable = {
+                // 稳定检测完成，恢复高度调整（同时重置高度状态）
+                currentRenderer?.resumeHeightAdjust(restoredWebView)
+                crossfadeToWebView(fadeInAfterSkeleton = true)
+            },
+            onTimeout = {
+                android.util.Log.w("MCPAppMessageViewHolder", "Stability check timeout, forcing crossfade")
+                currentRenderer?.resumeHeightAdjust(restoredWebView)
+                crossfadeToWebView(fadeInAfterSkeleton = true)
             }
-        }
-        // 延迟 150ms 后开始检测，让 JS 重置 + 首次布局重排有时间执行
-        restoredWebView.postDelayed(stableChecker, 150)
+        )
         android.util.Log.d("MCPAppMessageViewHolder", "WebView restored from floating window, waiting for layout stability")
     }
 
@@ -941,5 +1055,119 @@ class MCPAppMessageViewHolder(
             currentRenderer?.destroyWebViewByReference(wv)
         }
         binding.webViewContainer.removeAllViews()
+    }
+
+    /**
+     * Step 4a: 统一的全屏按钮 wiring
+     * 原本在 bind() 的 4 个分支里重复 4 次的 `binding.btnFullscreen.setOnClickListener { ... }` 块
+     * 抽到此处 + 调用 `actions.setOnFullscreenClick`，净减约 50 行重复。
+     */
+    private fun wireFullscreenButton(
+        message: ChatUiMessage,
+        serverId: String,
+        uiUri: String,
+        mcpAppsRenderer: MCPAppsRenderer
+    ) {
+        if (uiUri.isBlank() || serverId.isBlank()) return
+        actions.setOnFullscreenClick {
+            isWaitingFullscreenRestore = true
+            val appName = message.mcpAppToolName
+                ?: message.content.takeIf { it.isNotBlank() }
+                ?: "Interactive App"
+            MCPAppFullscreenDialog.show(
+                context = binding.root.context,
+                appName = appName,
+                serverId = serverId,
+                uiUri = uiUri,
+                instanceId = message.id,
+                mcpAppsRenderer = mcpAppsRenderer,
+                originalContainer = binding.webViewContainer,
+                activity = binding.root.context.findActivity(),
+                onWebViewDetached = { wv -> onWebViewRestored(wv) },
+                onFullscreenExited = { isWaitingFullscreenRestore = false }
+            )
+        }
+    }
+
+    // ============ ViewHolderHost 接口实现（Step 4b）============
+    // 委托给现有方法，让 controller 能通过 wireXxx 访问 ViewHolder 能力
+
+    public override val mcpManager: MCPManager? get() = currentMcpManager
+    public override val mcpAppsRenderer: MCPAppsRenderer? get() = currentRenderer
+
+    override fun wireFullscreenDialog(serverId: String, uiUri: String, messageId: String, appName: String) {
+        val mcpAppsRenderer = currentRenderer ?: return
+        if (uiUri.isBlank() || serverId.isBlank()) return
+        isWaitingFullscreenRestore = true
+        MCPAppFullscreenDialog.show(
+            context = binding.root.context,
+            appName = appName,
+            serverId = serverId,
+            uiUri = uiUri,
+            instanceId = messageId,
+            mcpAppsRenderer = mcpAppsRenderer,
+            originalContainer = binding.webViewContainer,
+            activity = binding.root.context.findActivity(),
+            onWebViewDetached = { wv -> onWebViewRestored(wv) },
+            onFullscreenExited = { isWaitingFullscreenRestore = false }
+        )
+    }
+
+    override fun wireAddSplitPane(webView: WebView, messageId: String, appName: String): Boolean {
+        return SplitViewEngine.getInstance().addSplitPane(
+            messageId = messageId,
+            webView = webView,
+            appName = appName,
+            viewHolder = this
+        )
+    }
+
+    override fun wireRestoreFromSplit(messageId: String) {
+        SplitViewEngine.getInstance().restoreFromSplit(messageId)
+    }
+
+    override fun wireLoadWebView(serverId: String, uiUri: String, instanceId: String) {
+        val renderer = currentRenderer ?: return
+        loadWebView(renderer, serverId, uiUri, instanceId)
+    }
+
+    override fun wireReloadWebView(serverId: String, uiUri: String, instanceId: String) {
+        val renderer = currentRenderer ?: return
+        loadWebViewAfterClick(renderer, serverId, uiUri, instanceId)
+    }
+
+    override fun wireIsWebViewInContainer(): Boolean =
+        binding.webViewContainer.childCount > 0
+
+    override fun wireGetWebViewFromContainer(): WebView? =
+        binding.webViewContainer.getChildAt(0) as? WebView
+
+    override fun wireIsWebViewLoaded(instanceId: String): Boolean =
+        currentRenderer?.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
+
+    override fun wireDestroyWebView() {
+        destroyWebView()
+        webView = null
+    }
+
+    override fun wireGetCurrentWebView(): WebView? = webView
+
+    override fun wireHostProvider(): WebViewHost {
+        // 简化：检查 WebView 当前所在容器
+        val wv = wireGetWebViewFromContainer() ?: webView
+        return if (wv?.parent == null) WebViewHost.Detached
+        else WebViewHost.EmbeddedIn(binding.webViewContainer)
+    }
+
+    override fun wireShowToast(message: String) {
+        android.widget.Toast.makeText(binding.root.context, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    override fun wireOnReload(): ((String, String, String) -> Unit)? = onReloadCallback
+    override fun wireOnTtlRenew(): ((String) -> Unit)? = onTtlRenewCallback
+
+    override fun wireIsCurrentInSplitView(): Boolean {
+        val messageId = currentMessageId ?: return false
+        return SplitViewEngine.getInstance().isSplitView(messageId)
     }
 }

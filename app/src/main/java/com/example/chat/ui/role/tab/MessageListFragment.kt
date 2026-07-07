@@ -6,7 +6,6 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.toColorInt
 import androidx.fragment.app.Fragment
@@ -24,6 +23,7 @@ import com.example.chat.infra.storage.MessageDao
 import com.example.chat.infra.storage.PreferencesStorage
 import com.example.chat.infra.storage.SessionDao
 import com.example.chat.infra.utils.NewsUtils
+import com.example.chat.ui.common.ToastTop
 import com.example.chat.ui.chat.ChatActivity
 import com.example.chat.ui.official.fitness.FitnessAccountChatActivity
 import com.example.chat.ui.official.fitness.FitnessService
@@ -181,7 +181,19 @@ class MessageListFragment : Fragment() {
                 }
                 // 解析音频时长
                 val audioDuration = extractAudioDuration(latestMsg?.metadataJson)
-                ContactItem(role, latestMsg?.content, latestMsg?.timestamp, latestMsg?.type, audioDuration, draftText)
+                // 解析撤回状态和发送者
+                val isRevoked = isMessageRevoked(latestMsg?.metadataJson)
+                val sender = latestMsg?.sender
+                ContactItem(
+                    role = role,
+                    latestMessage = latestMsg?.content,
+                    latestMessageTime = latestMsg?.timestamp,
+                    latestMessageType = latestMsg?.type,
+                    latestMessageDuration = audioDuration,
+                    draftText = draftText,
+                    isLatestMessageRevoked = isRevoked,
+                    latestMessageSender = sender
+                )
             }
         }
 
@@ -275,6 +287,36 @@ class MessageListFragment : Fragment() {
             accountType = ContactListItem.AccountType.FITNESS
         ))
 
+        // Agent 智能体公众号（对齐 ContactsFragment，确保信息页也能正确进入 AgentAccountChatActivity）
+        var agentRole = roleManager.listRoles().find { it.name == "Agent" && it.isOfficialAccount }
+        val existingNonOfficialAgent = roleManager.listRoles().find { it.name == "Agent" && !it.isOfficialAccount }
+        if (existingNonOfficialAgent != null) {
+            roleManager.deleteRole(existingNonOfficialAgent.id)
+        }
+
+        if (agentRole == null) {
+            agentRole = roleManager.createRole(
+                RoleConfig(
+                    name = "Agent",
+                    description = "AI Agent 智能体（Claude/Gemini/Codex）",
+                    personality = Personality(
+                        traits = listOf(PersonalityTrait.ANALYTICAL),
+                        speakingStyle = SpeakingStyle.FORMAL,
+                        responseLength = ResponseLength.MEDIUM
+                    ),
+                    promptTemplate = "你是一个统一的 AI Agent 入口，支持多 agent 类型（Claude/Gemini/Codex）。",
+                    isOfficialAccount = true
+                )
+            )
+        }
+        officialAccounts.add(ContactListItem.OfficialAccount(
+            name = "Agent",
+            avatar = agentRole.avatar,
+            roleId = agentRole.id,
+            showPreview = true,
+            accountType = ContactListItem.AccountType.AGENT
+        ))
+
         cachedOfficialAccounts = officialAccounts
         return officialAccounts
     }
@@ -293,7 +335,7 @@ class MessageListFragment : Fragment() {
                 if (roleManager.deleteRole(role.id)) {
                     contactCache.invalidate()
                     loadContactsForMessage()
-                    Toast.makeText(requireContext(), "角色已删除", Toast.LENGTH_SHORT).show()
+                    ToastTop.show(requireActivity().findViewById(android.R.id.content), "角色已删除")
                 }
             }
             .setNegativeButton("取消", null)
@@ -314,6 +356,9 @@ class MessageListFragment : Fragment() {
             }
             ContactListItem.AccountType.FITNESS -> {
                 Intent(requireContext(), FitnessAccountChatActivity::class.java)
+            }
+            ContactListItem.AccountType.AGENT -> {
+                Intent(requireContext(), com.example.chat.ui.official.agent.AgentAccountChatActivity::class.java)
             }
         }
         intent.putExtra("role_name", item.name)
@@ -341,6 +386,20 @@ class MessageListFragment : Fragment() {
             }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    /**
+     * 检查消息是否已撤回
+     */
+    private fun isMessageRevoked(metadataJson: String?): Boolean {
+        if (metadataJson.isNullOrBlank()) return false
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = gson.fromJson(metadataJson, Map::class.java) as Map<String, Any>
+            map["isRevoked"] == "true" || map["isRevoked"] == true
+        } catch (e: Exception) {
+            false
         }
     }
 }

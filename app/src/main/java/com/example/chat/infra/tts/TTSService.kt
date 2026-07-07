@@ -4,6 +4,7 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import com.example.chat.core.error.MediaError
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.*
@@ -12,10 +13,14 @@ import javax.inject.Singleton
 
 /**
  * Text-to-Speech service interface
+ *
+ * 错误通道独立为 [error: StateFlow]<[MediaError]?>，与 ASRService 对齐；
+ * [state] 只反映播放生命周期（Idle / Speaking）。
  */
 interface TTSService {
     val isInitialized: StateFlow<Boolean>
     val state: StateFlow<TTSState>
+    val error: StateFlow<MediaError?>
     suspend fun speak(text: String, params: TTSParams = TTSParams()): Result<Unit>
     fun stop()
     fun release()
@@ -54,6 +59,9 @@ class AndroidTTSService @Inject constructor(
     private val _isInitialized = MutableStateFlow(false)
     override val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
+    private val _error = MutableStateFlow<MediaError?>(null)
+    override val error: StateFlow<MediaError?> = _error.asStateFlow()
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var currentJob: Job? = null
 
@@ -70,6 +78,10 @@ class AndroidTTSService @Inject constructor(
 
                 // Store available voices
                 availableVoices = tts?.voices?.toList() ?: emptyList()
+            } else {
+                _error.value = MediaError.TTS.ServiceUnavailable(
+                    RuntimeException("TextToSpeech init failed: status=$status")
+                )
             }
         }
 
@@ -85,13 +97,15 @@ class AndroidTTSService @Inject constructor(
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 scope.launch {
-                    _state.emit(TTSState.Error("TTS error"))
+                    _error.value = MediaError.TTS.ServiceUnavailable(RuntimeException("TTS error"))
                 }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
                 scope.launch {
-                    _state.emit(TTSState.Error("TTS error: $errorCode"))
+                    _error.value = MediaError.TTS.ServiceUnavailable(
+                        RuntimeException("TTS error code=$errorCode")
+                    )
                 }
             }
         })
@@ -103,7 +117,9 @@ class AndroidTTSService @Inject constructor(
     override suspend fun speak(text: String, params: TTSParams): Result<Unit> {
         return withContext(Dispatchers.Main) {
             if (!isReady) {
-                return@withContext Result.failure(IllegalStateException("TTS not ready"))
+                val err = MediaError.TTS.ServiceUnavailable(IllegalStateException("TTS not ready"))
+                _error.value = err
+                return@withContext Result.failure(err)
             }
 
             try {
@@ -134,8 +150,9 @@ class AndroidTTSService @Inject constructor(
 
                 Result.success(Unit)
             } catch (e: Exception) {
-                _state.emit(TTSState.Error(e.message ?: "Unknown error"))
-                Result.failure(e)
+                val err = MediaError.TTS.ServiceUnavailable(e)
+                _error.value = err
+                Result.failure(err)
             }
         }
     }
@@ -159,10 +176,9 @@ class AndroidTTSService @Inject constructor(
 }
 
 /**
- * TTS State
+ * TTS State（仅表示播放生命周期，错误请走 [TTSService.error]）
  */
 sealed class TTSState {
     data object Idle : TTSState()
     data object Speaking : TTSState()
-    data class Error(val message: String) : TTSState()
 }

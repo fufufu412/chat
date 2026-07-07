@@ -21,7 +21,11 @@ data class LLMCallRequest(
     /** 请求方法 */
     val requestMethod: String = "POST",
     /** 消息 ID，用于关联日志到具体消息 */
-    val messageId: String? = null
+    val messageId: String? = null,
+    /** 日志轮次序号，用于同一消息内多次 LLM 调用的排序 */
+    val logRoundIndex: Int = 0,
+    /** provider 名（如 "openai" / "anthropic" / "doubao"），用于按 provider 拆分 cache 命中率 */
+    val provider: String = ""
 )
 
 /**
@@ -38,5 +42,9 @@ data class LLMCallResponse(
     /** 原始响应体（JSON 格式），用于日志记录 */
     val rawResponseBody: String? = null,
     /** HTTP 状态码 */
-    val statusCode: Int = 200
+    val statusCode: Int = 200,
+    /** 本次 prompt 中命中服务端缓存的 token 数（已聚合 OpenAI/DeepSeek/Anthropic 三种字段） */
+    val cachedTokens: Int = 0,
+    /** 本次新写入缓存的 token 数（仅 Anthropic 风格会上报） */
+    val cacheCreatedTokens: Int = 0
 )

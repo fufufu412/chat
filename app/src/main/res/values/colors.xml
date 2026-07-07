@@ -20,7 +20,7 @@
     <color name="accent_dark">#A68A64</color>
 
     <!-- Background & Surface -->
-    <color name="background">#FAFAF8</color>
+    <color name="background">#FFFFFF</color>
     <color name="surface">#FFFFFF</color>
     <color name="surface_variant">#F5F4F2</color>
 
@@ -54,6 +54,12 @@
     <color name="input_bg">#FFFFFF</color>
     <color name="input_border">#A8B89F</color>
     <color name="input_hint">#B0B0B0</color>
+    <color name="cursor_morandi_green">#8B9A82</color>
+
+    <!-- 文字选中高亮：半透明莫兰迪绿 -->
+    <color name="text_highlight">#338B9A82</color>
+    <!-- 文字选中手柄：莫兰迪绿 -->
+    <color name="text_select_handle">#8B9A82</color>
 
     <color name="overlay">#80000000</color>
     <color name="divider">#E8E6E3</color>

@@ -9,7 +9,7 @@ import javax.inject.Singleton
 
 /**
  * 工具结果摘要器
- * 从 ReActChatCoordinator 提取的工具参数/结果摘要逻辑
+ * 从 AgentChatCoordinator 提取的工具参数/结果摘要逻辑
  *
  * 职责：
  * - 工具参数智能摘要

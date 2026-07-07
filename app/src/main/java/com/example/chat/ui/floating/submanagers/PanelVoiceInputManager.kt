@@ -5,10 +5,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.view.View
 import android.widget.ImageButton
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.example.chat.R
 import com.example.chat.core.media.MediaManager
+import com.example.chat.ui.common.ToastTop
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -78,7 +78,7 @@ class PanelVoiceInputManager(
             // 检查权限
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(context, "需要麦克风权限", Toast.LENGTH_SHORT).show()
+                ToastTop.show(context, "需要麦克风权限")
                 return false
             }
             toggleVoiceInputMode()

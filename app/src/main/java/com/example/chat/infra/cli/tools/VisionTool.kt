@@ -54,27 +54,93 @@ class VisionTool(
                 return@withContext "错误: 问题为空"
             }
 
+            // 容错解析路径：LLM 可能幻觉路径，尝试模糊匹配
+            val resolvedPath = resolveImagePath(imagePath)
+
             // 读取图片分辨率
             var imgWidth = 0
             var imgHeight = 0
-            if (!imagePath.isNullOrBlank() && !imagePath.startsWith("错误")) {
-                val file = File(imagePath)
+            if (resolvedPath != null) {
+                val file = File(resolvedPath)
                 if (file.exists()) {
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(imagePath, options)
+                    BitmapFactory.decodeFile(resolvedPath, options)
                     imgWidth = options.outWidth
                     imgHeight = options.outHeight
                     Log.i(TAG, "图片分辨率: ${imgWidth}x${imgHeight}")
                 }
             }
 
-            val visionResult = callVisionApi(imagePath, question, imgWidth, imgHeight)
+            val visionResult = callVisionApi(resolvedPath, question, imgWidth, imgHeight)
             return@withContext visionResult
 
         } catch (e: Exception) {
             Log.e(TAG, "视觉分析截图失败", e)
             "错误: 视觉分析图片失败 - ${e.message}"
         }
+    }
+
+    /**
+     * 容错解析图片路径。
+     *
+     * LLM 可能对路径产生幻觉（截断、修改、添加前缀等），导致文件不存在。
+     * 此方法在路径直接匹配失败时，尝试在 cacheDir/images/ 目录下模糊匹配文件名。
+     *
+     * @return 解析后的有效路径，或原始路径（如果无法匹配）
+     */
+    private fun resolveImagePath(imagePath: String?): String? {
+        if (imagePath.isNullOrBlank()) return null
+        if (imagePath.startsWith("错误")) return imagePath
+
+        // 1. 直接匹配
+        val directFile = File(imagePath)
+        if (directFile.exists()) {
+            return directFile.canonicalPath
+        }
+
+        Log.w(TAG, "图片路径直接匹配失败，尝试容错匹配: $imagePath")
+
+        // 2. 在 cacheDir/images/ 下模糊匹配文件名
+        val imagesDir = File(context.cacheDir, "images")
+        if (imagesDir.exists() && imagesDir.isDirectory) {
+            val candidates = imagesDir.listFiles()?.filter { it.isFile } ?: emptyList()
+            if (candidates.size == 1) {
+                // 只有一个候选文件，直接使用
+                Log.i(TAG, "容错匹配: 唯一候选文件 ${candidates[0].name}")
+                return candidates[0].canonicalPath
+            }
+            // 按文件名相似度匹配：取文件名中的时间戳部分进行匹配
+            val targetName = File(imagePath).name
+            val matched = candidates.maxByOrNull { file ->
+                commonPrefixLength(file.name, targetName)
+            }
+            if (matched != null && commonPrefixLength(matched.name, targetName) > 8) {
+                Log.i(TAG, "容错匹配: ${matched.name} (相似于 $targetName)")
+                return matched.canonicalPath
+            }
+        }
+
+        // 3. 在 cacheDir 根目录下查找（截图文件在 cacheDir 根）
+        val cacheFiles = context.cacheDir.listFiles()?.filter {
+            it.isFile && (it.name.startsWith("screenshot_") || it.name.startsWith("camera_"))
+        } ?: emptyList()
+        if (cacheFiles.size == 1) {
+            Log.i(TAG, "容错匹配: 唯一截图文件 ${cacheFiles[0].name}")
+            return cacheFiles[0].canonicalPath
+        }
+
+        Log.w(TAG, "容错匹配失败，返回原始路径: $imagePath")
+        return imagePath
+    }
+
+    /**
+     * 计算两个字符串的公共前缀长度
+     */
+    private fun commonPrefixLength(a: String, b: String): Int {
+        val minLen = minOf(a.length, b.length)
+        var i = 0
+        while (i < minLen && a[i] == b[i]) i++
+        return i
     }
 
     /**

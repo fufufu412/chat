@@ -3,14 +3,18 @@ package com.example.chat.core.protocol.mcpapps
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.chat.core.protocol.InvokeResult
 import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.protocol.mcpapps.metrics.RenderMetricsCollector
 import com.example.chat.infra.utils.SecureLog
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * MCP Apps JavaScript Interface 桥接类
@@ -23,11 +27,18 @@ import kotlinx.coroutines.withContext
  * P2 优化：
  * - 调用频率限制：防止 WebView 频繁调用导致主线程卡顿
  * - 消息批处理：合并多个通知消息，减少 IPC 开销
+ * - invokeToken 去重：同一工具+同一参数的重复请求自动共享结果，防止双击重复调用
  */
 class MCPAppsBridge(
     private val mcpManager: MCPManager,
     private val serverId: String,
     private val scope: CoroutineScope,
+    /**
+     * Phase 1 A-2：本 Bridge 实例对应的 capability，由 Renderer 在 setupWebView 时颁发并传入。
+     * 暴露为公开 val，便于 Renderer 在 destroyWebView 时调用 [AppCapabilityIssuer.revoke] 主动失效。
+     */
+    val appCapability: AppCapability,
+    private val capabilityIssuer: AppCapabilityIssuer,
     private val onResponse: (String) -> Unit,
     private val onOpenLink: (String) -> Unit,
     private val onUIMessage: (String, Map<String, Any?>?) -> Unit,
@@ -47,6 +58,10 @@ class MCPAppsBridge(
 
     // P2: 调用频率限制器
     private val rateLimiter = RateLimiter(RATE_LIMIT_MAX_CALLS, RATE_LIMIT_WINDOW_MS)
+
+    // invokeToken 去重：正在执行的工具调用（invokeToken → Deferred）
+    // 只去重"正在执行中"的重复请求（如双击），不缓存已完成结果（避免写操作后读操作返回旧数据）
+    private val pendingInvocations = ConcurrentHashMap<String, CompletableDeferred<InvokeResult>>()
 
     // P2: 消息批处理
     private val batchedMessages = mutableListOf<String>()
@@ -168,26 +183,56 @@ class MCPAppsBridge(
     /**
      * JavaScript 调用的入口方法
      * 从 WebView 接收 JSON-RPC 消息
+     *
+     * Phase 1 A-2：在解析前先做两层 capability 校验（防御纵深）：
+     * 1. capability 是否仍有效（未被 revoke / 未过期）
+     * 2. method 是否在 capability.allowedMethods 白名单中
+     * 校验失败立即返回错误码，不进入 handleRequest / handler 链路。
      */
     @android.webkit.JavascriptInterface
     fun postMessage(json: String) {
         SecureLog.d(TAG, "Received from WebView: $json")
 
-        // P2: 频率限制检查
+        // P2: 频率限制检查（最先，防御高频攻击）
         if (!rateLimiter.tryAcquire()) {
             Log.w(TAG, "Rate limit exceeded, rejecting message")
             sendError(null, -32429, "Rate limit exceeded. Please slow down.")
             return
         }
 
+        // A-2: Capability 有效性校验（防御纵深：WebView 销毁后仍残留的消息）
+        if (!capabilityIssuer.isValid(appCapability.token)) {
+            SecureLog.w(TAG, "postMessage rejected: capability expired or revoked")
+            sendError(null, MCPAppsErrorCode.CAPABILITY_EXPIRED, "Capability expired")
+            return
+        }
+
         try {
             val request = gson.fromJson(json, MCPAppsRequest::class.java)
             SecureLog.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")
+
+            // 阶段 7.1: 消息分桶埋点（在 capability/method 校验后，确保只统计合法消息）
+            recordBridgeMessage(request.method)
+
+            // A-2: Method 白名单校验（在路由前，避免进入不可达分支）
+            if (request.method !in appCapability.allowedMethods) {
+                SecureLog.w(TAG, "postMessage rejected: method not allowed (method=${request.method})")
+                sendError(request.id, MCPAppsErrorCode.METHOD_NOT_ALLOWED, "Method not allowed by capability")
+                return
+            }
+
             handleRequest(request)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse request", e)
             sendError(null, -32700, "Parse error: ${e.message}")
         }
+    }
+
+    private fun recordBridgeMessage(method: String) {
+        val c = metricsCollector ?: return
+        val id = metricsWebViewId ?: return
+        val s = metricsServerId ?: return
+        c.recordBridgeMessage(id, s, method)
     }
 
     /**
@@ -219,6 +264,9 @@ class MCPAppsBridge(
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_SIZE_CHANGED -> handleUINotificationsSizeChanged(request)
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_SANDBOX_READY -> handleUINotificationsSandboxReady(request)
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_TOOL_RESULT -> handleUINotificationsToolResult(request)
+
+            // 阶段 6 Layer 5: capability 刷新
+            MCPAppsProtocol.METHOD_UI_REFRESH_CAPABILITY -> handleRefreshCapability(request)
 
             // 兼容旧方法名
             MCPAppsProtocol.METHOD_APP_READY -> handleAppReady(request)
@@ -405,8 +453,39 @@ class MCPAppsBridge(
     }
 
     /**
+     * 阶段 6 Layer 5：处理 capability 刷新请求
+     * 前端在检测到 capability 即将过期时主动调用（如 1min 前）。
+     * Host 颁发新 token，旧 token 立即失效。
+     */
+    private fun handleRefreshCapability(request: MCPAppsRequest) {
+        SecureLog.d(TAG, "Capability refresh requested")
+        val newCap = capabilityIssuer.refresh(appCapability.token)
+        if (newCap == null) {
+            SecureLog.w(TAG, "Capability refresh failed: old token expired or revoked")
+            sendError(request.id, MCPAppsErrorCode.CAPABILITY_EXPIRED, "Capability expired, reinitialize required")
+            return
+        }
+        // 注意：appCapability 是 val（不可变引用），这里更新的是 issuer 内部映射。
+        // Bridge 持有的旧 appCapability 在后续调用中仍通过 capabilityIssuer 委托校验，
+        // issuer.refresh 已删除旧 token，所以旧 appCapability 的 isValid() 返回 false。
+        // 前端响应中返回新 token，前端需要替换本地缓存的 token。
+        val response = MCPAppsResponse(
+            id = request.id,
+            result = mapOf(
+                "token" to newCap.token,
+                "expiresAtMs" to newCap.expiresAtMs,
+            )
+        )
+        sendResponse(response)
+    }
+
+    /**
      * 处理 tools/call 请求
      * B-03: 正确处理 CancellationException
+     *
+     * invokeToken 去重（仅 pending 阶段）：
+     * - 同一 invokeToken 正在执行中 → 新请求等待，共享执行结果（防止双击重复调用）
+     * - 不缓存已完成结果 → 避免写操作后读操作返回旧数据
      */
     private fun handleToolsCall(request: MCPAppsRequest) {
         val params = request.params ?: run {
@@ -419,44 +498,128 @@ class MCPAppsBridge(
             return
         }
 
+        // A-2: Tool 白名单校验（allowedTools 为 null 时不限制，向后兼容现有 HTML）
+        if (!capabilityIssuer.isToolAllowed(appCapability.token, toolName)) {
+            SecureLog.w(TAG, "tools/call rejected: tool not allowed by capability (tool=$toolName)")
+            sendError(request.id, MCPAppsErrorCode.TOOL_NOT_ALLOWED, "Tool not allowed by capability")
+            return
+        }
+
         @Suppress("UNCHECKED_CAST")
         val arguments = (params["arguments"] as? Map<String, Any?>) ?: emptyMap()
 
+        // 阶段 6: 参数签名校验（allowedToolArgs 为空时不限制）
+        val violations = capabilityIssuer.validateToolArgs(appCapability.token, toolName, arguments)
+        if (violations.isNotEmpty()) {
+            SecureLog.w(TAG, "tools/call rejected: param violation for $toolName: $violations")
+            sendError(request.id, MCPAppsErrorCode.TOOL_NOT_ALLOWED, "参数校验失败: ${violations.values.joinToString("; ")}")
+            return
+        }
+
+        // invokeToken：由前端 runtime.js 基于 toolName + args 指纹生成
+        val invokeToken = params["invokeToken"] as? String ?: ""
+
+        // ─── invokeToken 去重：仅检查正在执行的请求 ───
+        if (invokeToken.isNotBlank()) {
+            pendingInvocations[invokeToken]?.let { deferred ->
+                Log.d(TAG, "invokeToken dedup: sharing pending invocation for $invokeToken")
+                scope.launch {
+                    try {
+                        val result = deferred.await()
+                        val response = buildToolResponse(request.id, result)
+                        withContext(Dispatchers.Main) { sendResponse(response) }
+                    } catch (e: Exception) {
+                        withContext(Dispatchers.Main) {
+                            sendError(request.id, -32603, "Internal error: ${sanitizeErrorMessage(e.message)}")
+                        }
+                    }
+                }
+                return
+            }
+        }
+
+        // ─── 正常执行 ───
+        val deferred = CompletableDeferred<InvokeResult>()
+        if (invokeToken.isNotBlank()) {
+            pendingInvocations[invokeToken] = deferred
+        }
+
         scope.launch {
+            // 阶段 7.1: 端到端 tools/call 耗时埋点
+            val toolCallStart = System.currentTimeMillis()
             try {
                 val invokeResult = mcpManager.invokeTool(serverId, toolName, arguments)
+                deferred.complete(invokeResult)
 
-                withContext(Dispatchers.Main) {
-                    val response = if (invokeResult.success) {
-                        // 直接返回 MCP 原始结果（包含 content 数组）
-                        MCPAppsResponse(
-                            id = request.id,
-                            result = invokeResult.result
-                        )
-                    } else {
-                        // 返回错误格式
-                        MCPAppsResponse(
-                            id = request.id,
-                            result = mapOf(
-                                "content" to listOf(
-                                    mapOf("type" to "text", "text" to gson.toJson(mapOf("error" to (invokeResult.error ?: "Unknown error"))))
-                                ),
-                                "isError" to true
-                            )
-                        )
-                    }
-                    sendResponse(response)
+                val response = buildToolResponse(request.id, invokeResult)
+
+                // 执行完毕，移除 pending（不缓存结果，避免写后读返回旧数据）
+                if (invokeToken.isNotBlank()) {
+                    pendingInvocations.remove(invokeToken)
                 }
+
+                recordToolCall(toolCallStart)
+                withContext(Dispatchers.Main) { sendResponse(response) }
             } catch (e: CancellationException) {
                 // B-03: 重新抛出 CancellationException，不处理取消
+                pendingInvocations.remove(invokeToken)
+                recordToolCall(toolCallStart)
                 throw e
             } catch (e: Exception) {
+                deferred.completeExceptionally(e)
+                pendingInvocations.remove(invokeToken)
+                recordToolCall(toolCallStart)
                 withContext(Dispatchers.Main) {
                     // A-02: 使用安全化的错误信息
                     val safeError = sanitizeErrorMessage(e.message)
                     sendError(request.id, -32603, "Internal error: $safeError")
                 }
             }
+        }
+    }
+
+    /**
+     * 阶段 7.1: 记录一次 tools/call 耗时到当前 bridge 关联的 metrics。
+     * Bridge 不直接持有 webViewId，由 Renderer 在创建 bridge 时通过 [bindMetrics] 注入。
+     */
+    private var metricsCollector: RenderMetricsCollector? = null
+    private var metricsWebViewId: String? = null
+    private var metricsServerId: String? = null
+
+    fun bindMetrics(collector: RenderMetricsCollector, webViewId: String, serverId: String) {
+        this.metricsCollector = collector
+        this.metricsWebViewId = webViewId
+        this.metricsServerId = serverId
+    }
+
+    private fun recordToolCall(startMs: Long) {
+        val c = metricsCollector ?: return
+        val id = metricsWebViewId ?: return
+        val s = metricsServerId ?: return
+        c.recordToolCall(id, s, System.currentTimeMillis() - startMs)
+    }
+
+    /**
+     * 构建工具调用响应（成功/失败）
+     */
+    private fun buildToolResponse(requestId: String?, invokeResult: InvokeResult): MCPAppsResponse {
+        return if (invokeResult.success) {
+            // 直接返回 MCP 原始结果（包含 content 数组）
+            MCPAppsResponse(
+                id = requestId,
+                result = invokeResult.result
+            )
+        } else {
+            // 返回错误格式
+            MCPAppsResponse(
+                id = requestId,
+                result = mapOf(
+                    "content" to listOf(
+                        mapOf("type" to "text", "text" to gson.toJson(mapOf("error" to (invokeResult.error ?: "Unknown error"))))
+                    ),
+                    "isError" to true
+                )
+            )
         }
     }
 
@@ -586,6 +749,35 @@ class MCPAppsBridge(
             "jsonrpc" to "2.0",
             "method" to MCPAppsProtocol.METHOD_UI_RESOURCE_TEARDOWN
         )
+        onResponse(gson.toJson(notification))
+    }
+
+    /**
+     * 发送 instance 上下文到 WebView（Host → Guest）
+     *
+     * 在 WebView 加载完成后由 host 调用，携带 instance 关联的 sessionId / taskId
+     * 等上下文。HTML 端监听此通知后即可用 sessionId 调 pollClaudeStream。
+     *
+     * @param sessionId Claude Code sessionId（可选；非 ClaudeCodeTool 调用的卡片为 null）
+     * @param taskId 当前活跃的 taskId（可选）
+     */
+    fun notifyInstanceContext(
+        sessionId: String? = null,
+        taskId: String? = null,
+        extra: Map<String, Any?> = emptyMap(),
+    ) {
+        val params = buildMap<String, Any?> {
+            put("serverId", serverId)
+            if (sessionId != null) put("sessionId", sessionId)
+            if (taskId != null) put("taskId", taskId)
+            putAll(extra)
+        }
+        val notification = mapOf(
+            "jsonrpc" to "2.0",
+            "method" to MCPAppsProtocol.METHOD_UI_INSTANCE_CONTEXT,
+            "params" to params,
+        )
+        Log.d(TAG, "Sending instance-context notification: $params")
         onResponse(gson.toJson(notification))
     }
 }

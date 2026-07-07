@@ -10,6 +10,22 @@
     <string name="app_closed_title">已关闭</string>
     <string name="app_closed_desc">此应用已关闭\n点击重新连接</string>
     <string name="reconnect">重新连接</string>
+    <string name="termux_auto_recovery">Termux 自动恢复</string>
     <string name="accessibility_service_description">用于读取当前屏幕的 UI 结构信息，辅助 AI 更准确地理解屏幕内容。仅在 AI 需要分析屏幕时按需读取，不会持续监控。密码等敏感信息将被自动隐藏。</string>
     <string name="task_overflow_format">+%d 个任务</string>
+
+    <!-- SkillManagerActivity -->
+    <string name="skill_manager_label_domain">能力域</string>
+    <string name="skill_manager_label_requirements">依赖</string>
+    <string name="skill_manager_files_title">文件</string>
+    <string name="skill_manager_files_empty">暂无文件</string>
+    <string name="skill_manager_delete">删除技能</string>
+    <string name="skill_manager_delete_title">确认删除</string>
+    <string name="skill_manager_delete_message">确定要删除技能『%1$s』吗？删除后无法恢复。</string>
+    <string name="skill_manager_delete_confirm">删除</string>
+    <string name="skill_manager_no_description">（无描述）</string>
+    <string name="skill_manager_no_requirements">（无）</string>
+    <string name="skill_manager_not_found">技能目录不存在或已被删除</string>
+    <string name="skill_manager_open_with">选择应用打开</string>
+    <string name="skill_manager_share">分享文件</string>
 </resources>

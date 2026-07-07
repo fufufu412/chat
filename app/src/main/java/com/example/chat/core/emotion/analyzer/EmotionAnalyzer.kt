@@ -24,7 +24,7 @@ class EmotionAnalyzer @Inject constructor(
 ) {
     companion object {
         private const val TAG = "EmotionAnalyzer"
-        private const val LLM_TIMEOUT_MS = 30_000L
+        private const val LLM_TIMEOUT_MS = 60_000L
     }
 
     suspend fun analyze(text: String, context: String? = null): EmotionResult = withContext(Dispatchers.Default) {

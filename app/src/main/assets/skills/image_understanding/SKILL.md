@@ -1,12 +1,10 @@
 ---
 name: 图片理解
-description: 分析用户发送的图片内容，识别图片中的物体、文字、场景等信息，回答用户关于图片的问题
-allowed-tools: analyzeImage
+description: 需要分析一张图片的内容时使用：识别图片中的物体、文字、场景、人物、UI 元素及其大致坐标。既覆盖用户主动发送图片提问的场景，也覆盖多步任务中 Agent 自己截屏后需要"看懂"屏幕的场景。输入是已存在的图片路径，输出是基于问题的视觉描述
 metadata:
   domain: local
   priority: 9
-  appendable: false
-  triggerKeywords: [看看这张图, 这是什么, 图片里有什么, 分析图片, 识别图片, 图片内容, 帮我看看, 这张照片, 图中, 看图]
+  tools: [analyzeImage]
 ---
 
 # 图片理解 Agent

@@ -4,33 +4,134 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingHorizontal="12dp"
-    android:paddingVertical="10dp">
+    android:paddingVertical="8dp">
 
-    <!-- Avatar Container -->
-    <FrameLayout
-        android:id="@+id/avatarContainer"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:background="@drawable/miku_avatar_modern"
+    <!-- Avatar - Rounded rectangle clip -->
+    <ImageView
+        android:id="@+id/avatar"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="2dp"
+        android:scaleType="centerCrop"
+        android:src="@drawable/icon"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintTop_toTopOf="parent" />
 
-        <ImageView
-            android:id="@+id/avatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="center"
-            android:src="@drawable/icon"
-            android:scaleType="centerCrop" />
-    </FrameLayout>
-
-    <!-- Thinking Video -->
-    <TextureView
+    <!-- Thinking GIF：由 ViewHolder 动态测量 GIF 实际比例并调整视图宽高。
+         宽度按 GIF 原始宽高比计算（高度 = 终端高度），确保不裁剪、不留白。
+         centerCrop 此时不会产生实际裁剪（比例已对齐），起防御作用。 -->
+    <ImageView
         android:id="@+id/thinkingVideo"
-        android:layout_width="169dp"
-        android:layout_height="300dp"
-        android:layout_marginStart="8dp"
-        app:layout_constraintStart_toEndOf="@id/avatarContainer"
-        app:layout_constraintTop_toTopOf="@id/avatarContainer" />
+        android:layout_width="115dp"
+        android:layout_height="205dp"
+        android:layout_marginStart="10dp"
+        android:scaleType="centerCrop"
+        android:visibility="gone"
+        app:layout_constraintStart_toEndOf="@id/avatar"
+        app:layout_constraintTop_toTopOf="@id/avatar" />
+
+    <!-- 终端卡片：
+         背景使用 Mac 风格边框（bg_terminal.xml：1.5dp 深色边框 + 14dp 圆角 + 内部渐变）。-->
+    <LinearLayout
+        android:id="@+id/terminalCard"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_terminal"
+        android:orientation="vertical"
+        android:visibility="gone"
+        app:layout_constraintStart_toEndOf="@id/thinkingVideo"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/thinkingVideo"
+        app:layout_constraintDimensionRatio="1:1"
+        app:layout_constraintWidth_default="spread"
+        app:layout_constraintWidth_max="440dp">
+
+        <!-- 标题栏：macOS 三色灯 + 居中标题 + Apple logo -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp">
+
+            <!-- 左侧三色灯 -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical|start"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:background="@drawable/dot_macos_red" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/dot_macos_yellow" />
+
+                <View
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/dot_macos_green" />
+            </LinearLayout>
+
+            <!-- 居中标题 -->
+            <TextView
+                android:id="@+id/terminalTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:fontFamily="sans-serif-medium"
+                android:shadowColor="#FFFFFF"
+                android:shadowDx="0"
+                android:shadowDy="0"
+                android:shadowRadius="4"
+                android:text="Connecting…"
+                android:textColor="#3A3A3C"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.02" />
+
+            <!-- 右侧 Apple logo -->
+            <ImageView
+                android:id="@+id/terminalAppleIcon"
+                android:layout_width="12dp"
+                android:layout_height="14dp"
+                android:layout_gravity="center_vertical|end"
+                android:src="@drawable/ic_iphone"
+                android:contentDescription="@null"
+                app:tint="#3A3A3C" />
+        </FrameLayout>
+
+        <!-- 骨架加载动画 -->
+        <LinearLayout
+            android:id="@+id/terminalSkeleton"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:visibility="visible" />
+
+        <!-- 内容区 -->
+        <com.example.chat.ui.chat.widget.TerminalLogView
+            android:id="@+id/terminalLog"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
+            android:scrollbars="none"
+            android:visibility="gone" />
+
+    </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

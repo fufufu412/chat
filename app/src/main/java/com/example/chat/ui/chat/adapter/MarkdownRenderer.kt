@@ -1,16 +1,29 @@
 package com.example.chat.ui.chat.adapter
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.text.Layout
 import android.text.Spanned
+import android.text.style.LeadingMarginSpan
 import android.util.Log
 import android.util.LruCache
 import android.widget.TextView
+import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
+import io.noties.markwon.MarkwonConfiguration
+import io.noties.markwon.MarkwonSpansFactory
+import io.noties.markwon.RenderProps
+import io.noties.markwon.SpanFactory
+import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.ext.latex.JLatexMathPlugin
 import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
 import io.noties.markwon.ext.tables.TablePlugin
+import io.noties.markwon.ext.tables.TableTheme
 import io.noties.markwon.inlineparser.MarkwonInlineParserPlugin
 import io.noties.markwon.linkify.LinkifyPlugin
+import androidx.core.graphics.toColorInt
+import org.commonmark.node.ListItem
 
 /**
  * 聊天气泡的 Markdown / LaTeX 渲染器。
@@ -36,11 +49,11 @@ object MarkdownRenderer {
 
     private const val TAG = "MarkdownRenderer"
 
-    /** Spanned 缓存容量, 32 条足以覆盖单会话当前可见窗口 + 流式 token 增量 */
-    private const val CACHE_SIZE = 32
+    /** Spanned 缓存容量, 64 条覆盖流式增量 token + 历史消息回访 */
+    private const val CACHE_SIZE = 64
 
-    /** raw -> 已渲染 Spanned 的 LRU 缓存(按 content hash 索引) */
-    private val cache = LruCache<Int, Spanned>(CACHE_SIZE)
+    /** raw -> 已渲染 Spanned 的 LRU 缓存(按完整字符串索引，避免 hashCode 碰撞) */
+    private val cache = LruCache<String, Spanned>(CACHE_SIZE)
 
     /**
      * 获取全局复用的 Markwon 实例。使用 applicationContext 避免持有 Activity。
@@ -64,8 +77,7 @@ object MarkdownRenderer {
     fun setMarkdown(textView: TextView, raw: String) {
         try {
             val markwon = forContext(textView.context)
-            val cacheKey = raw.hashCode()
-            val cached = cache.get(cacheKey)
+            val cached = cache.get(raw)
             if (cached != null) {
                 // 必须走 setParsedMarkdown 而非 setText：TablePlugin.afterSetText()
                 // 依赖此调用在 TextView 布局后重新测量表格列宽，否则表格文字重叠
@@ -75,7 +87,7 @@ object MarkdownRenderer {
             val prepared = MarkdownPreprocessor.preprocess(raw)
             val spanned = markwon.toMarkdown(prepared)
             if (spanned is Spanned) {
-                cache.put(cacheKey, spanned)
+                cache.put(raw, spanned)
             }
             markwon.setParsedMarkdown(textView, spanned)
         } catch (t: Throwable) {
@@ -86,10 +98,27 @@ object MarkdownRenderer {
 
     private fun build(appContext: Context): Markwon {
         val latexSizePx = LATEX_TEXT_SIZE_SP * appContext.resources.displayMetrics.scaledDensity
+        val density = appContext.resources.displayMetrics.density
         return Markwon.builder(appContext)
+            // 自定义主题插件：列表去掉圆点/数字前缀，标题缩小与正文更协调
+            .usePlugin(BubbleThemePlugin(density))
             // 行内解析插件:inline LaTeX 的前置依赖
             .usePlugin(MarkwonInlineParserPlugin.create())
-            .usePlugin(TablePlugin.create(appContext))
+            // 表格：跟随气泡背景色。
+            // Markwon 4.6.2 的 applyTableOddRowStyle 在 tableOddRowBackgroundColor==0 时
+            // 不会画透明，而是 fallback 到"文本颜色 × 22% alpha = 浅灰"，所以必须显式
+            // 设一个"非 0 但 alpha=0"的白（0x00FFFFFF）。这样 TableRowSpan.draw 里
+            // paint.getColor()!=0 检查通过、进入绘制分支，但绘制时 alpha=0 视觉完全透明，
+            // 气泡本身的背景色从 cell 底色透出。
+            .usePlugin(
+                TablePlugin.create(
+                    TableTheme.Builder()
+                        .tableBorderWidth(0)
+                        .tableCellPadding((4 * density).toInt())
+                        .tableOddRowBackgroundColor(0x00FFFFFF)
+                        .build()
+                )
+            )
             .usePlugin(StrikethroughPlugin.create())
             // 官方 Linkify 插件:同时识别 http(s) / 邮件地址,
             // 由 LinkMovementMethod 触发 Intent.ACTION_VIEW
@@ -101,5 +130,83 @@ object MarkdownRenderer {
                 }
             )
             .build()
+    }
+
+    /**
+     * 聊天气泡专用主题插件。
+     *
+     * 简约风格：无分隔线、无标题下划线、柔和配色，
+     * 适合气泡内紧凑显示。
+     */
+    private class BubbleThemePlugin(private val density: Float) : AbstractMarkwonPlugin() {
+
+        override fun configureTheme(builder: MarkwonTheme.Builder) {
+            // 列表项（无序圆点 & 有序数字）由 configureSpansFactory 中替换的
+            // NoMarginListItemSpanFactory 统一处理：返回 NoMarginSpan，不绘制前缀、
+            // 不占缩进。这里不再对 listItemColor/bulletWidth 做 hack，因为 NoMarginSpan
+            // 完全不会读取这两个值。
+            // 标题字号倍数：H1~H6 逐步递减，与正文 15.5sp 差距不大
+            builder.headingTextSizeMultipliers(floatArrayOf(
+                1.16f,  // H1 ≈ 18sp
+                1.10f,  // H2 ≈ 17sp
+                1.06f,  // H3 ≈ 16.5sp
+                1.03f,  // H4 ≈ 16sp
+                1.00f,  // H5 ≈ 15.5sp
+                0.97f   // H6 ≈ 15sp
+            ))
+            // 移除标题下方分隔线
+            builder.headingBreakHeight(0)
+            // 移除 thematic break (---/***/___) 水平分隔线
+            builder.thematicBreakHeight(0)
+            // 引用块：左侧竖线更细更柔和
+            builder.blockQuoteColor("#C0B8AE".toColorInt())
+            builder.blockQuoteWidth((2 * density).toInt())
+        }
+
+        override fun configureSpansFactory(builder: MarkwonSpansFactory.Builder) {
+            // 替换 ListItem 节点的 SpanFactory。Markwon 4.6.2 默认 builderWithDefaults
+            // 会把 blockMargin 设为 24dp，BulletListItemSpan / OrderedListItemSpan 的
+            // getLeadingMargin 返回该值，造成"圆点 + 24dp 空白缩进"的视觉问题。
+            // 改用 CompactListItemSpanFactory 返回 CompactListItemSpan：
+            // 轻量缩进（8dp）+ 小圆点，让列表项与段落有视觉区分，
+            // 同时不会像默认 24dp 缩进那样占太多空间。
+            builder.setFactory(ListItem::class.java, CompactListItemSpanFactory(density))
+        }
+    }
+
+    /**
+     * 紧凑型列表项 Span：轻量缩进 + 小圆点前缀。
+     *
+     * 取代旧的 NoMarginSpan（无缩进无前缀，列表项与段落视觉无区分）。
+     * - 缩进 8dp，圆点半径 2dp，颜色与引用块竖线一致 (#C0B8AE)
+     * - 仅在首行绘制圆点，续行保持缩进但不重复绘制
+     */
+    private class CompactListItemSpan(private val density: Float) : LeadingMarginSpan {
+        override fun getLeadingMargin(first: Boolean): Int = (8 * density).toInt()
+
+        override fun drawLeadingMargin(
+            c: Canvas?, p: Paint?, x: Int, dir: Int,
+            top: Int, baseline: Int, bottom: Int,
+            text: CharSequence?, start: Int, end: Int,
+            first: Boolean, layout: Layout?
+        ) {
+            if (!first || c == null || p == null) return
+            val bulletRadius = (2 * density)
+            val cx = (x + 4 * density).toInt() * dir.toFloat()
+            val cy = (top + bottom) / 2f
+            val paint = Paint(p).apply {
+                color = "#C0B8AE".toColorInt()
+                style = Paint.Style.FILL
+                isAntiAlias = true
+            }
+            c.drawCircle(cx, cy, bulletRadius, paint)
+        }
+    }
+
+    private class CompactListItemSpanFactory(private val density: Float) : SpanFactory {
+        override fun getSpans(
+            configuration: MarkwonConfiguration,
+            props: RenderProps
+        ): Any = CompactListItemSpan(density)
     }
 }
