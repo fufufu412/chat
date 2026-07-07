@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.toColorInt
 import com.example.chat.R
+import com.example.chat.ui.chat.mcpapp.view.SplitPaneTransitionMask
 
 /**
  * 分屏面板
@@ -56,6 +57,12 @@ class SplitPane(
 
     private val density = context.resources.displayMetrics.density
 
+    /**
+     * WebView 自适应缩放期间的"友好过渡蒙版"。
+     * 详见 [SplitPaneTransitionMask]。
+     */
+    private var transitionMask: SplitPaneTransitionMask? = null
+
     init {
         // 白色背景 + 轻微阴影
         setBackgroundColor(Color.WHITE)
@@ -92,6 +99,15 @@ class SplitPane(
             })
         }
         addView(collapsedOverlay)
+
+        // 过渡蒙版（默认 GONE）：
+        // 用骨架闪烁提供 WebView 自适应缩放期间的视觉遮罩，
+        // 避免用户在 HTML resize/layout 突变时看到中间状态。
+        // z-order：在 webViewContainer 之上、collapsedOverlay 之下 —— 不阻塞折叠覆盖层。
+        transitionMask = SplitPaneTransitionMask(context).apply {
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        }
+        addView(transitionMask)
     }
 
     /**
@@ -227,6 +243,9 @@ class SplitPane(
         webView.requestLayout()
         // 触发 JavaScript 重新计算尺寸
         webView.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
+        // 进入分屏 → 显示过渡蒙版，盖住 WebView 的初始 resize/layout 阶段
+        // 具体的隐藏时机由调用方决定（hero 动画结束后 / 拖拽释放后 等）
+        transitionMask?.show(reason = "ENTER")
     }
 
     /**
@@ -256,6 +275,30 @@ class SplitPane(
     fun forceWebViewReflow() {
         currentWebView?.let { wv ->
             doForceReflow(wv, 0)
+        }
+    }
+
+    /**
+     * 拖拽分割线释放后由 [SplitViewContainer] 调用：
+     * 短暂显示过渡蒙版，等 webViewContainer 尺寸稳定后淡出。
+     *
+     * 设计意图：拖拽中已有 [showDragMask]（浅灰背景）骗过视觉，但释放后
+     * HTML 内容的 resize/重排是瞬间突变的。本方法提供约 100~250ms 的
+     * 友好过渡，覆盖从"尺寸已更新"到"HTML 完成 reflow"的窗口期。
+     */
+    fun notifyDragResizeEnd() {
+        val mask = transitionMask ?: return
+        if (webViewContainer.visibility != View.VISIBLE || currentWebView == null) {
+            // 折叠中或无 WebView 时跳过（折叠面板不应该闪烁骨架屏）
+            return
+        }
+        mask.show(reason = "RESIZE")
+        mask.hideAfterStable(
+            targetView = webViewContainer,
+            stableMs = 100L,
+            timeoutMs = 600L
+        ) {
+            mask.hide()
         }
     }
 
@@ -329,8 +372,18 @@ class SplitPane(
             collapsedOverlay.visibility = View.GONE
             btnCollapse.rotation = 180f  // 朝上箭头：点击收起
             btnCollapse.contentDescription = "收起"
+            // 展开后面板尺寸变化，短暂显示蒙版让 HTML 完成 resize
+            transitionMask?.show(reason = "EXPAND")
             // 展开后通知 WebView 重排尺寸
             forceWebViewReflow()
+            // 等尺寸稳定后淡出
+            transitionMask?.hideAfterStable(
+                targetView = webViewContainer,
+                stableMs = 80L,
+                timeoutMs = 500L
+            ) {
+                transitionMask?.hide()
+            }
             // 通知 SplitViewContainer 调整布局（让空间被释放）
             requestLayout()
         }
@@ -356,6 +409,8 @@ class SplitPane(
             wv.setInitialScale(100)
             webViewContainer.removeView(wv)
             currentWebView = null
+            // 取消过渡蒙版（WebView 移走后掩盖层失去意义，且避免回到卡片时还显示遮罩）
+            transitionMask?.cancel()
             android.util.Log.d(TAG, "WebView detached from split pane, messageId=$messageId")
         }
         return wv
@@ -386,6 +441,9 @@ class SplitPane(
         )
         // 重新 layout WebView 在 webViewContainer 中
         webViewContainer.layout(0, headerH, w, b - t)
+        // 过渡蒙版与 webViewContainer 同区域（z-order 在其之上）
+        // 默认 GONE，不参与用户视觉，仅在自适应缩放期间淡入
+        transitionMask?.layout(0, headerH, w, b - t)
     }
 
     // ---- hero 动画辅助方法 ----
@@ -467,6 +525,15 @@ class SplitPane(
                 webView.scaleY = 1f
                 // 最终再通知一次 HTML resize，确保内容正确
                 webView.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
+                // hero 动画结束 → 等容器尺寸稳定后淡出过渡蒙版
+                // 稳定检测让 WebView 完成布局调整，避免用户看到 resize 中的中间态
+                transitionMask?.hideAfterStable(
+                    targetView = webViewContainer,
+                    stableMs = 120L,
+                    timeoutMs = 800L
+                ) {
+                    transitionMask?.hide()
+                }
             }
             .start()
     }

@@ -468,6 +468,8 @@ class SplitViewContainer(context: Context) : FrameLayout(context) {
             pane.hideDragMask()
             pane.forceWebViewReflow()
         }
+        // 释放后，短暂显示过渡蒙版遮罩 HTML 重排突变（友好过渡）
+        panes.forEach { pane -> pane.notifyDragResizeEnd() }
     }
 
     private fun notifyPanesReflow() {
