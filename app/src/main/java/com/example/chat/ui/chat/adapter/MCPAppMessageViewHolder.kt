@@ -102,6 +102,17 @@ class MCPAppMessageViewHolder(
         // TODO(Step 4): 折叠状态迁入 McpCardState
         private val collapsedStates = mutableMapOf<String, Boolean>()
 
+        /** P3-1: 全屏→嵌入 CSS 重置 JS（与 MCPAppsRenderer 常量一致） */
+        private val JS_RESET_FULLSCREEN = """
+            (function(){
+                var h=document.documentElement;var b=document.body;
+                h.style.height='';h.style.width='';h.style.overflow='';h.style.backgroundColor='';
+                b.style.position='';b.style.inset='';b.style.width='';b.style.height='';
+                b.style.margin='';b.style.padding='';b.style.overflow='';b.style.backgroundColor='';
+                void b.offsetHeight;
+            })();
+        """.trimIndent()
+
         /**
          * 清除所有关闭状态（会话切换时调用，防止状态过期）
          * 委托给 McpAppCardPrefs
@@ -461,7 +472,65 @@ class MCPAppMessageViewHolder(
     }
 
     /**
-     * 加载 WebView（支持多实例）
+     * P1-3: WebView 已加载 → 隐藏骨架屏，显示 WebView
+     * 3 条加载路径都以此为终点（消除重复的 skeleton/alpha/markSkeletonFadedOut 代码）
+     */
+    private fun onWebViewReady(instanceId: String) {
+        stopSkeletonAnimation()
+        binding.skeletonContainer.visibility = View.GONE
+        binding.webViewContainer.alpha = 1f
+        binding.webViewContainer.visibility = View.VISIBLE
+        currentRenderer?.let { r ->
+            currentWebViewId?.let { wid -> r.markSkeletonFadedOut(wid) }
+        }
+    }
+
+    /**
+     * P1-3: WebView 仍加载中 → 显示骨架屏
+     */
+    private fun onWebViewLoading() {
+        binding.skeletonContainer.visibility = View.VISIBLE
+        startSkeletonAnimation()
+        scheduleSkeletonTimeout()
+        binding.webViewContainer.visibility = View.VISIBLE
+    }
+
+    /**
+     * P1-3: 全屏守卫 — WebView 在全屏中时只显示骨架屏等待还原
+     * @return true = 已处理（调用方应 return）
+     */
+    private fun guardFullscreen(instanceId: String): Boolean {
+        if (!isWaitingFullscreenRestore) return false
+        android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: WebView is in fullscreen, waiting for onWebViewRestored, instanceId=$instanceId")
+        binding.skeletonContainer.visibility = View.VISIBLE
+        binding.skeletonContainer.alpha = 1f
+        startSkeletonAnimation()
+        scheduleSkeletonTimeout()
+        binding.webViewContainer.visibility = View.GONE
+        return true
+    }
+
+    /**
+     * P1-3: 将 WebView 放入容器后的统一后处理
+     * 判断加载状态 → 显示骨架屏或 WebView
+     */
+    private fun postProcessWebView(instanceId: String, renderer: MCPAppsRenderer) {
+        val info = renderer.findWebViewByInstance(instanceId)
+        currentWebViewId = info?.id
+        renderer.updateOnPageFinished(instanceId) {
+            cancelSkeletonTimeout()
+            crossfadeToWebView()
+        }
+        val isLoaded = info?.isPageLoaded ?: false
+        if (isLoaded) {
+            onWebViewReady(instanceId)
+        } else {
+            onWebViewLoading()
+        }
+    }
+
+    /**
+     * 加载 WebView（支持多实例，P1-3 简化：3 条路径 + 统一后处理）
      */
     private fun loadWebView(
         mcpAppsRenderer: MCPAppsRenderer,
@@ -469,208 +538,81 @@ class MCPAppMessageViewHolder(
         uiUri: String,
         instanceId: String
     ) {
-        // 每个 ViewHolder 自己拥有 WebView，不跨 ViewHolder 共享。
-        // 只检查自己的容器中是否已有 WebView。
+        // ── 守卫：全屏中 ← 路径 1/2/3 都需要，提前拦截 ──
+        if (guardFullscreen(instanceId)) return
 
-        // 1. 容器中已有 WebView（同一消息重新 bind，或从全屏移回）
-        if (binding.webViewContainer.childCount > 0) {
-            val childWebView = binding.webViewContainer.getChildAt(0) as? WebView
-            if (childWebView != null) {
-                webView = childWebView
-                // 使用 WebViewInfo 的 isPageLoaded 判断加载状态
-                val isLoaded = mcpAppsRenderer.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
-                if (isLoaded) {
-                    // 已加载完成，直接显示
-                    android.util.Log.d("MCPAppMessageViewHolder", "WebView already loaded in container, skip reload, instanceId=$instanceId")
-                    stopSkeletonAnimation()
-                    binding.skeletonContainer.visibility = View.GONE
-                    binding.webViewContainer.alpha = 1f
-                    binding.webViewContainer.visibility = View.VISIBLE
-                    // 同步 WebView ID 并通知 Renderer 可以补发
-                    mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { info ->
-                        currentWebViewId = info.id
-                        mcpAppsRenderer.markSkeletonFadedOut(info.id)
-                    }
-                    return
-                }
-                // WebView 还在加载中，保持骨架框可见
-                android.util.Log.d("MCPAppMessageViewHolder", "WebView in container but still loading, keeping skeleton, instanceId=$instanceId")
-                scheduleSkeletonTimeout()
-                binding.webViewContainer.visibility = View.VISIBLE
-                return
-            }
-        }
-
-        // 2. ViewHolder 持有 WebView 引用但不在容器中（unbind 后又 bind 同一消息）
-        webView?.let { wv ->
-            if (wv.parent == null) {
-                // 关键守卫：WebView 正在全屏中，等待 onWebViewRestored 还原
-                // 此时 WebView 带有全屏 CSS 样式（position:fixed, inset:0 等），
-                // 不能直接显示在嵌入容器中，否则会白屏/布局错乱
-                if (isWaitingFullscreenRestore) {
-                    android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: WebView is in fullscreen, waiting for onWebViewRestored, instanceId=$instanceId")
-                    // 显示骨架屏占位，等 onWebViewRestored 处理还原
-                    binding.skeletonContainer.visibility = View.VISIBLE
-                    binding.skeletonContainer.alpha = 1f
-                    startSkeletonAnimation()
-                    scheduleSkeletonTimeout()
-                    binding.webViewContainer.visibility = View.GONE
-                    return
-                }
-
-                // WebView 不在全屏中，正常重新附加
-                // 执行全屏 CSS 重置（防止 WebView 从全屏退出后仍带有全屏样式）
-                wv.evaluateJavascript("""
-                    (function() {
-                        var html = document.documentElement;
-                        html.style.height = '';
-                        html.style.width = '';
-                        html.style.overflow = '';
-                        html.style.backgroundColor = '';
-                        var body = document.body;
-                        body.style.position = '';
-                        body.style.inset = '';
-                        body.style.width = '';
-                        body.style.height = '';
-                        body.style.margin = '';
-                        body.style.padding = '';
-                        body.style.overflow = '';
-                        body.style.backgroundColor = '';
-                        void document.body.offsetHeight;
-                    })();
-                """.trimIndent(), null)
-                // 重置缩放
-                wv.setInitialScale(100)
-                wv.scaleX = 1f
-                wv.scaleY = 1f
-                wv.requestLayout()
-
-                android.util.Log.d("MCPAppMessageViewHolder", "Reattaching own WebView to container, instanceId=$instanceId")
-                binding.webViewContainer.removeAllViews()
-                binding.webViewContainer.addView(wv)
-                wv.layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                // 同步 WebView ID
-                mcpAppsRenderer.findWebViewByInstance(instanceId)?.let {
-                    currentWebViewId = it.id
-                }
-                // 更新 onPageFinished 回调
-                mcpAppsRenderer.updateOnPageFinished(instanceId) {
-                    cancelSkeletonTimeout()
-                    crossfadeToWebView()
-                }
-                // 使用 WebViewInfo 的 isPageLoaded 判断加载状态
-                val isLoaded = mcpAppsRenderer.findWebViewByInstance(instanceId)?.isPageLoaded ?: false
-                if (isLoaded) {
-                    stopSkeletonAnimation()
-                    binding.skeletonContainer.visibility = View.GONE
-                    binding.webViewContainer.alpha = 1f
-                    binding.webViewContainer.visibility = View.VISIBLE
-                    // WebView 已加载完成，骨架屏已隐藏，通知 Renderer 可以补发
-                    currentWebViewId?.let { mcpAppsRenderer.markSkeletonFadedOut(it) }
-                } else {
-                    // WebView 还在加载中，显示骨架框
-                    binding.skeletonContainer.visibility = View.VISIBLE
-                    startSkeletonAnimation()
-                    scheduleSkeletonTimeout()
-                    binding.webViewContainer.alpha = 0f
-                    binding.webViewContainer.visibility = View.VISIBLE
-                }
-                return
-            }
-        }
-
-        // 3. 需要创建新 WebView
-        // 守卫：防止并发创建（RecyclerView 可能在同一帧内多次 bind 同一消息）
-        if (isCreatingWebView) {
+        // ── 守卫：防止并发创建 ──
+        if (isCreatingWebView && webView == null && binding.webViewContainer.childCount == 0) {
             android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: already creating WebView, skip, instanceId=$instanceId")
             return
         }
 
-        // 守卫：如果 Renderer 中已有同 instanceId 的 WebView，复用而非新建
-        // 两种情况：1) WebView 在另一个容器中（parent != null）2) WebView 已从容器移除但未销毁（parent == null）
-        mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { existingInfo ->
-            val existingWv = existingInfo.webView
-            val isInAnotherContainer = existingWv.parent != null
-
-            // 关键守卫：WebView 正在全屏中，等待 onWebViewRestored 还原
-            // 不能从全屏容器偷走 WebView，否则全屏对话框内容消失 + 嵌入模式显示全屏样式
-            if (isWaitingFullscreenRestore) {
-                android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: WebView is in fullscreen, waiting for onWebViewRestored, instanceId=$instanceId")
-                binding.skeletonContainer.visibility = View.VISIBLE
-                binding.skeletonContainer.alpha = 1f
-                startSkeletonAnimation()
-                scheduleSkeletonTimeout()
-                binding.webViewContainer.visibility = View.GONE
+        // ── 路径 1：容器中已有 WebView ──
+        if (binding.webViewContainer.childCount > 0) {
+            val childWv = binding.webViewContainer.getChildAt(0) as? WebView
+            if (childWv != null) {
+                webView = childWv
+                android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: found in container, instanceId=$instanceId")
+                postProcessWebView(instanceId, mcpAppsRenderer)
                 return
             }
+        }
 
-            if (isInAnotherContainer) {
-                val oldParent = existingWv.parent as FrameLayout
-                oldParent.removeView(existingWv)
-            }
-            // 复用 WebView
-            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: reusing existing WebView (inAnotherContainer=$isInAnotherContainer), instanceId=$instanceId")
+        // ── 路径 2：ViewHolder 持有引用但不在容器中 ──
+        webView?.takeIf { it.parent == null }?.let { wv ->
+            // 重置全屏 CSS（防止全屏退出后样式残留）
+            wv.evaluateJavascript(JS_RESET_FULLSCREEN, null)
+            wv.setInitialScale(100)
+            wv.scaleX = 1f
+            wv.scaleY = 1f
+            wv.requestLayout()
+
+            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: reattaching own WebView, instanceId=$instanceId")
             binding.webViewContainer.removeAllViews()
-            binding.webViewContainer.addView(existingWv)
-            existingWv.layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+            binding.webViewContainer.addView(wv)
+            wv.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             )
-            webView = existingWv
-            currentWebViewId = existingInfo.id
-            // 更新 onPageFinished 回调，使其指向当前 ViewHolder
-            mcpAppsRenderer.updateOnPageFinished(instanceId) {
-                cancelSkeletonTimeout()
-                crossfadeToWebView()
-            }
-            // 判断 WebView 是否已加载完成（使用 WebViewInfo 的 isPageLoaded 标记）
-            if (existingInfo.isPageLoaded) {
-                stopSkeletonAnimation()
-                binding.skeletonContainer.visibility = View.GONE
-                binding.webViewContainer.alpha = 1f
-                binding.webViewContainer.visibility = View.VISIBLE
-                // WebView 已加载完成，骨架屏已隐藏，通知 Renderer 可以补发
-                mcpAppsRenderer.markSkeletonFadedOut(existingInfo.id)
-            } else {
-                // WebView 还在加载中，显示骨架框直到 onPageFinished 回调
-                binding.skeletonContainer.visibility = View.VISIBLE
-                startSkeletonAnimation()
-                scheduleSkeletonTimeout()
-                binding.webViewContainer.alpha = 0f
-                binding.webViewContainer.visibility = View.VISIBLE
-            }
+            postProcessWebView(instanceId, mcpAppsRenderer)
             return
         }
 
+        // ── 路径 3：Render 已有此 instance 的 WebView（复用在另一容器/已移除）──
+        mcpAppsRenderer.findWebViewByInstance(instanceId)?.let { info ->
+            val existingWv = info.webView
+            if (existingWv.parent != null) (existingWv.parent as FrameLayout).removeView(existingWv)
+
+            android.util.Log.d("MCPAppMessageViewHolder", "loadWebView: reusing existing from renderer, instanceId=$instanceId")
+            binding.webViewContainer.removeAllViews()
+            binding.webViewContainer.addView(existingWv)
+            existingWv.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            webView = existingWv
+            postProcessWebView(instanceId, mcpAppsRenderer)
+            return
+        }
+
+        // ── 路径 4：创建新 WebView ──
         isCreatingWebView = true
-        binding.skeletonContainer.visibility = View.VISIBLE
-        startSkeletonAnimation()
-        scheduleSkeletonTimeout()
-        // 关键：用 VISIBLE + alpha=0 而非 GONE
-        // GONE 不参与布局，MATCH_PARENT 高度无法正确计算
-        // VISIBLE + alpha=0 让容器参与布局但视觉上不可见
         binding.webViewContainer.visibility = View.VISIBLE
         binding.webViewContainer.alpha = 0f
         binding.errorContainer.visibility = View.GONE
         binding.expiredOverlay.visibility = View.GONE
-
         binding.webViewContainer.removeAllViews()
+
         val info = mcpAppsRenderer.createEmbeddedWebView(
             container = binding.webViewContainer,
             serverId = serverId,
             uiUri = uiUri,
-            onPageFinished = {
-                cancelSkeletonTimeout()
-                crossfadeToWebView()
-            },
-            instanceId = instanceId  // 使用 message.id 作为 instanceId，确保全屏时能正确查找
+            onPageFinished = { cancelSkeletonTimeout(); crossfadeToWebView() },
+            instanceId = instanceId
         )
         webView = info.webView
         currentWebViewId = info.id
         isCreatingWebView = false
+        // 新建：未加载完成，直接显示骨架屏
+        onWebViewLoading()
     }
 
     /**

@@ -154,31 +154,43 @@ class McpAppCardController(
     }
 
     /**
+     * P1-4: 关闭当前卡片（消除 onCloseClick 中 3 次重复关闭逻辑）
+     * 根据当前状态做必要的清理，返回 Closed state。
+     */
+    private fun closeToClosed(s: McpCardState): McpCardState.Closed? {
+        val messageId = s.messageId
+        val serverId = s.serverId ?: return null
+        val uiUri = s.uiUri ?: return null
+        return when (s) {
+            is McpCardState.Embedded -> {
+                if (s.host is WebViewHost.SplitIn) restoreFromSplit(messageId)
+                destroyWebView()
+                prefs.setClosed(messageId, true)
+                null // Embedded 由调用方在 renderCurrentMessage 后返回
+            }
+            is McpCardState.SplitView -> {
+                restoreFromSplit(messageId)
+                destroyWebView()
+                prefs.setClosed(messageId, true)
+                null
+            }
+            is McpCardState.Expired -> {
+                destroyWebView()
+                prefs.setClosed(messageId, true)
+                null
+            }
+            else -> null
+        }
+    }
+
+    /**
      * 用户点击关闭按钮
      */
     fun onCloseClick() {
         val s = state
         when (s) {
-            is McpCardState.Embedded -> {
-                // 如果在分屏中，先还原
-                if (s.host is WebViewHost.SplitIn) {
-                    restoreFromSplit(s.messageId)
-                }
-                destroyWebView()
-                prefs.setClosed(s.messageId, true)
-                val newState = McpCardState.Closed(
-                    messageId = s.messageId,
-                    serverId = s.serverId ?: return,
-                    uiUri = s.uiUri ?: return,
-                    appName = s.appName
-                )
-                state = newState
-                renderCurrentMessage()  // 用最近一次 bind 的 message 渲染 Closed
-            }
-            is McpCardState.SplitView -> {
-                restoreFromSplit(s.messageId)
-                destroyWebView()
-                prefs.setClosed(s.messageId, true)
+            is McpCardState.Embedded, is McpCardState.SplitView, is McpCardState.Expired -> {
+                closeToClosed(s)
                 state = McpCardState.Closed(
                     messageId = s.messageId,
                     serverId = s.serverId ?: return,
@@ -187,20 +199,7 @@ class McpAppCardController(
                 )
                 renderCurrentMessage()
             }
-            is McpCardState.Expired -> {
-                destroyWebView()
-                prefs.setClosed(s.messageId, true)
-                state = McpCardState.Closed(
-                    messageId = s.messageId,
-                    serverId = s.serverId ?: return,
-                    uiUri = s.uiUri ?: return,
-                    appName = s.appName
-                )
-                renderCurrentMessage()
-            }
-            is McpCardState.Closed -> {
-                // 已关闭时 btnClose 已是刷新图标，由 renderExpiredReconnect 处理
-            }
+            is McpCardState.Closed -> { /* 已关闭时 btnClose 是刷新图标，由 renderExpiredReconnect 处理 */ }
             else -> { /* Loading / Fullscreen / Error 不响应 */ }
         }
     }
@@ -326,7 +325,7 @@ class McpAppCardController(
         }
     }
 
-    // ====== Bind 状态计算（核心：6 个 if 分支合并到此处） ======
+    // ====== Bind 状态计算（P1-4: 优先级排序的 when 转移表） ======
 
     private fun computeNewStateOnBind(current: McpCardState, message: ChatUiMessage): McpCardState {
         val uiUri = message.mcpAppUri
@@ -336,7 +335,7 @@ class McpAppCardController(
             ?: "Interactive App"
         val messageId = message.id
 
-        // 1. 配置错误
+        // 优先级 1：配置缺失 → Error
         if (uiUri.isNullOrBlank() || serverId.isNullOrBlank() || mcpAppsRenderer == null) {
             return McpCardState.Error(
                 messageId = messageId,
@@ -344,7 +343,7 @@ class McpAppCardController(
             )
         }
 
-        // 2. 快速路径：同消息 + WebView 在容器中 → 保持 Embedded
+        // 优先级 2：同消息复 bind，WebView 已在容器中 → 保持 Embedded（快速路径）
         if (current.messageId == messageId && isWebViewInContainer()) {
             val loaded = isWebViewLoaded(messageId)
             return McpCardState.Embedded(
@@ -359,62 +358,43 @@ class McpAppCardController(
             }
         }
 
-        // 3. 已关闭
-        if (prefs.isClosed(messageId)) {
-            return McpCardState.Closed(
-                messageId = messageId,
-                serverId = serverId,
-                uiUri = uiUri,
-                appName = appName
+        // 优先级 3-6：有序转移表（when 表达各条件互斥，优先级自上而下）
+        return when {
+            prefs.isClosed(messageId) -> McpCardState.Closed(
+                messageId = messageId, serverId = serverId, uiUri = uiUri, appName = appName
             )
-        }
-
-        // 4. 分屏中
-        if (mcpAppsRenderer != null && isCurrentlyInSplitView(messageId)) {
-            return McpCardState.SplitView(
-                messageId = messageId,
-                serverId = serverId,
-                uiUri = uiUri,
-                appName = appName
+            isCurrentlyInSplitView(messageId) -> McpCardState.SplitView(
+                messageId = messageId, serverId = serverId, uiUri = uiUri, appName = appName
             )
-        }
-
-        // 5. TTL 过期
-        val ttlExpiresAt = if (message.mcpAppTtlExpiresAt > 0) {
-            message.mcpAppTtlExpiresAt
-        } else {
-            message.timestamp + DEFAULT_TTL_MS
-        }
-        if (System.currentTimeMillis() > ttlExpiresAt) {
-            return McpCardState.Expired(
-                messageId = messageId,
-                serverId = serverId,
-                uiUri = uiUri,
-                appName = appName,
+            isTtlExpired(message, message.timestamp) -> McpCardState.Expired(
+                messageId = messageId, serverId = serverId, uiUri = uiUri, appName = appName,
                 reason = ExpiredReason.TtlExpired
             )
-        }
-
-        // 6. 缓存过期
-        val cacheKey = mcpManager?.uiCache?.generateKey(serverId, uiUri, messageId)
-        if (cacheKey != null && mcpManager.uiCache.isExpired(cacheKey)) {
-            return McpCardState.Expired(
-                messageId = messageId,
-                serverId = serverId,
-                uiUri = uiUri,
-                appName = appName,
-                reason = ExpiredReason.CacheExpired(cacheKey)
+            isCacheExpired(serverId, uiUri, messageId) -> McpCardState.Expired(
+                messageId = messageId, serverId = serverId, uiUri = uiUri, appName = appName,
+                reason = ExpiredReason.CacheExpired(
+                    mcpManager?.uiCache?.generateKey(serverId, uiUri, messageId) ?: ""
+                )
+            )
+            // 兜底：正常加载
+            else -> McpCardState.Embedded(
+                messageId = messageId, serverId = serverId, uiUri = uiUri, appName = appName,
+                host = hostProvider()
             )
         }
+    }
 
-        // 7. 正常加载
-        return McpCardState.Embedded(
-            messageId = messageId,
-            serverId = serverId,
-            uiUri = uiUri,
-            appName = appName,
-            host = hostProvider()
-        )
+    /** P1-4: TTL 过期判断 */
+    private fun isTtlExpired(message: ChatUiMessage, timestamp: Long): Boolean {
+        val ttlExpiresAt = if (message.mcpAppTtlExpiresAt > 0) message.mcpAppTtlExpiresAt
+            else timestamp + DEFAULT_TTL_MS
+        return System.currentTimeMillis() > ttlExpiresAt
+    }
+
+    /** P1-4: 缓存过期判断 */
+    private fun isCacheExpired(serverId: String, uiUri: String, messageId: String): Boolean {
+        val key = mcpManager?.uiCache?.generateKey(serverId, uiUri, messageId) ?: return false
+        return mcpManager.uiCache.isExpired(key)
     }
 
     /**
