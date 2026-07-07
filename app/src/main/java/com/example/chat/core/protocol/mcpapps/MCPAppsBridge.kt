@@ -32,6 +32,12 @@ class MCPAppsBridge(
     private val mcpManager: MCPManager,
     private val serverId: String,
     private val scope: CoroutineScope,
+    /**
+     * Phase 1 A-2：本 Bridge 实例对应的 capability，由 Renderer 在 setupWebView 时颁发并传入。
+     * 暴露为公开 val，便于 Renderer 在 destroyWebView 时调用 [AppCapabilityIssuer.revoke] 主动失效。
+     */
+    val appCapability: AppCapability,
+    private val capabilityIssuer: AppCapabilityIssuer,
     private val onResponse: (String) -> Unit,
     private val onOpenLink: (String) -> Unit,
     private val onUIMessage: (String, Map<String, Any?>?) -> Unit,
@@ -176,21 +182,41 @@ class MCPAppsBridge(
     /**
      * JavaScript 调用的入口方法
      * 从 WebView 接收 JSON-RPC 消息
+     *
+     * Phase 1 A-2：在解析前先做两层 capability 校验（防御纵深）：
+     * 1. capability 是否仍有效（未被 revoke / 未过期）
+     * 2. method 是否在 capability.allowedMethods 白名单中
+     * 校验失败立即返回错误码，不进入 handleRequest / handler 链路。
      */
     @android.webkit.JavascriptInterface
     fun postMessage(json: String) {
         SecureLog.d(TAG, "Received from WebView: $json")
 
-        // P2: 频率限制检查
+        // P2: 频率限制检查（最先，防御高频攻击）
         if (!rateLimiter.tryAcquire()) {
             Log.w(TAG, "Rate limit exceeded, rejecting message")
             sendError(null, -32429, "Rate limit exceeded. Please slow down.")
             return
         }
 
+        // A-2: Capability 有效性校验（防御纵深：WebView 销毁后仍残留的消息）
+        if (!capabilityIssuer.isValid(appCapability.token)) {
+            SecureLog.w(TAG, "postMessage rejected: capability expired or revoked")
+            sendError(null, MCPAppsErrorCode.CAPABILITY_EXPIRED, "Capability expired")
+            return
+        }
+
         try {
             val request = gson.fromJson(json, MCPAppsRequest::class.java)
             SecureLog.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")
+
+            // A-2: Method 白名单校验（在路由前，避免进入不可达分支）
+            if (request.method !in appCapability.allowedMethods) {
+                SecureLog.w(TAG, "postMessage rejected: method not allowed (method=${request.method})")
+                sendError(request.id, MCPAppsErrorCode.METHOD_NOT_ALLOWED, "Method not allowed by capability")
+                return
+            }
+
             handleRequest(request)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to parse request", e)
@@ -428,6 +454,13 @@ class MCPAppsBridge(
 
         val toolName = params["name"] as? String ?: run {
             sendError(request.id, -32602, "Invalid params: missing tool name")
+            return
+        }
+
+        // A-2: Tool 白名单校验（allowedTools 为 null 时不限制，向后兼容现有 HTML）
+        if (!capabilityIssuer.isToolAllowed(appCapability.token, toolName)) {
+            SecureLog.w(TAG, "tools/call rejected: tool not allowed by capability (tool=$toolName)")
+            sendError(request.id, MCPAppsErrorCode.TOOL_NOT_ALLOWED, "Tool not allowed by capability")
             return
         }
 

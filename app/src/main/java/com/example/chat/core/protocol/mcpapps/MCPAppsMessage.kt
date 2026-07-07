@@ -78,3 +78,23 @@ data class MCPAppsError(
     val message: String,
     val data: Any? = null
 )
+
+/**
+ * MCP Apps JSON-RPC 错误码
+ *
+ * 参考 JSON-RPC 2.0 错误码区间规划：
+ * - -32768 .. -32000：服务端预定义错误（保留）
+ * - -32600 .. -32699：JSON-RPC 标准错误（parse/invalid/method-not-found/internal）
+ * - -32429：rate limit（MCP Apps 扩展）
+ * - -32400 .. -32499：Phase 1 A-2 capability 校验失败专用
+ */
+object MCPAppsErrorCode {
+    /** Method 不在 capability 允许的 JSON-RPC method 白名单中 */
+    const val METHOD_NOT_ALLOWED = -32401
+
+    /** Tool 不在 capability 允许的本地 tool 白名单中（allowedTools 非 null 时） */
+    const val TOOL_NOT_ALLOWED = -32402
+
+    /** Capability 不存在或已过期（token 无效 / TTL 超出） */
+    const val CAPABILITY_EXPIRED = -32403
+}

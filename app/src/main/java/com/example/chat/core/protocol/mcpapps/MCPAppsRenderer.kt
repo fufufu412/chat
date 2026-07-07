@@ -62,6 +62,11 @@ class MCPAppsRenderer(
 
     private val renderMetricsCollector = RenderMetricsCollector()
 
+    // ============ Phase 1 A-2: Capability 颁发器 ============
+    // 每个 MCP App 实例（WebView）对应一个 capability，destroy 时主动 revoke；
+    // 默认 TTL 30 分钟作为 WebView 销毁之外的兜底防线。
+    private val capabilityIssuer = AppCapabilityIssuer()
+
     private fun recordMetric(webViewId: String, serverId: String, update: (RenderMetricsCollector.RenderMetrics) -> RenderMetricsCollector.RenderMetrics) {
         renderMetricsCollector.record(webViewId, serverId, update)
     }
@@ -294,7 +299,8 @@ class MCPAppsRenderer(
         }
 
         // R-08: 传递 webViewId 给 setupWebView
-        val bridge = setupWebView(webView, webViewId, serverId, onPageFinished)
+        // Phase 1 A-2: 传递 uiUri + effectiveInstanceId 用于 capability 颁发
+        val bridge = setupWebView(webView, webViewId, serverId, uiUri, effectiveInstanceId, onPageFinished)
         container.addView(webView)
 
         // 关键：在 attach 到 Window 后再确认硬件层设置生效
@@ -375,7 +381,8 @@ class MCPAppsRenderer(
         }
 
         // 全屏模式启用缩放支持
-        val bridge = setupWebView(webView, fullscreenWebViewId, serverId, enableZoom = true, onPageFinished = onPageFinished)
+        // Phase 1 A-2: 传递 uiUri + effectiveInstanceId 用于 capability 颁发
+        val bridge = setupWebView(webView, fullscreenWebViewId, serverId, uiUri, effectiveInstanceId, enableZoom = true, onPageFinished = onPageFinished)
 
         // 修复：创建 WebViewInfo 并加入 activeWebViews
         val info = WebViewInfo(
@@ -414,19 +421,39 @@ class MCPAppsRenderer(
      * 配置 WebView
      * @param webViewId WebView 唯一标识符（用于高度调整防抖）
      * @param serverId MCP 服务器 ID
+     * @param uiUri MCP App 资源 URI（Phase 1 A-2 用于 capability 颁发）
+     * @param instanceId MCP App 实例 ID（Phase 1 A-2 用于 capability 颁发）
      * @param onPageFinished 页面加载完成回调
      * @param enableZoom 是否启用缩放（全屏模式需要）
      * @return 创建的 MCPAppsBridge 实例
      */
-    private fun setupWebView(webView: WebView, webViewId: String, serverId: String, onPageFinished: (() -> Unit)? = null, enableZoom: Boolean = false): MCPAppsBridge {
+    private fun setupWebView(
+        webView: WebView,
+        webViewId: String,
+        serverId: String,
+        uiUri: String,
+        instanceId: String,
+        onPageFinished: (() -> Unit)? = null,
+        enableZoom: Boolean = false,
+    ): MCPAppsBridge {
         // 应用安全配置
         MCPAppsConfig.configureWebView(webView, enableZoom)
+
+        // Phase 1 A-2: 为本 MCP App 实例颁发 capability
+        // 默认 allowedMethods 覆盖 MCPAppsProtocol 所有常量，allowedTools 暂为 null（向后兼容）
+        val capability = capabilityIssuer.issue(
+            serverId = serverId,
+            uiUri = uiUri,
+            instanceId = instanceId,
+        )
 
         // 创建 JavaScript Bridge
         val bridge = MCPAppsBridge(
             mcpManager = mcpManager,
             serverId = serverId,
             scope = scope,
+            appCapability = capability,
+            capabilityIssuer = capabilityIssuer,
             onResponse = { json ->
                 sendToWebView(webView, json)
             },
@@ -983,6 +1010,9 @@ class MCPAppsRenderer(
      * 尝试归还到预热池，池满时才销毁
      */
     private fun destroyWebView(info: WebViewInfo) {
+        // Phase 1 A-2: 立即 revoke capability（让还在飞行中的 postMessage 调用立即失败）
+        capabilityIssuer.revoke(info.bridge.appCapability.token)
+
         // 清理就绪状态，避免内存泄漏
         webViewReadyStates.remove(info.id)
         // 清理超时计时器
