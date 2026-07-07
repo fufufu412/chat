@@ -58,6 +58,9 @@ class SplitPaneTransitionMask @JvmOverloads constructor(
     /** 当前激活的 shimmer 动画引用（用于停止） */
     private var shimmerAnim: android.view.animation.Animation? = null
 
+    /** P3-2: 缓存的 shimmer 动画（仅首次加载，后续复用） */
+    private var shimmerAnimationCache: android.view.animation.Animation? = null
+
     /** pending 操作（用于 cancel） */
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingStableCheck: Runnable? = null
@@ -279,7 +282,10 @@ class SplitPaneTransitionMask @JvmOverloads constructor(
     // ---- 内部辅助 ----
 
     private fun startShimmerAnimations() {
-        val anim = AnimationUtils.loadAnimation(context, R.anim.skeleton_shimmer)
+        // P3-2: 缓存动画对象，避免每次 show 重新加载 XML 资源
+        val anim = shimmerAnimationCache ?: AnimationUtils.loadAnimation(context, R.anim.skeleton_shimmer).also {
+            shimmerAnimationCache = it
+        }
         shimmerAnim = anim
         for (i in 0 until childCount) {
             getChildAt(i)?.let { child ->

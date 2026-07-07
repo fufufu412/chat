@@ -56,6 +56,25 @@ class MCPAppsRenderer(
         private const val TAG = "MCPAppsRenderer"
         private const val MAX_ACTIVE_WEBVIEWS = 10  // 增大限制，配合 RecyclerView 缓存，避免 WebView 被过早销毁
         private const val VISUAL_READY_TIMEOUT_MS = 8_000L  // 8秒超时兜底
+
+        // P3-1: 预编译 JS 字符串常量，避免每次 evaluateJavascript 重复分配模板字符串
+        // sendToWebView 的 JS 包装器（保留 %s 占位符供 json 注入）
+        private const val JS_SEND_TO_WEBVIEW = "" +
+            "(function(){try{var msg=JSON.parse(%s);var event=new CustomEvent('mcp-apps-host-message',{detail:msg});window.dispatchEvent(event)}catch(e){console.error('[Host] sendToWebView error:',e)}})();"
+
+        // 从全屏→嵌入布局恢复 JS（moveWebViewBackInternal 使用，含 %s scroll 占位符）
+        private const val JS_RESTORE_EMBED_LAYOUT = "" +
+            "(function(){" +
+            "document.documentElement.style.overflow='auto';document.body.style.overflow='auto';" +
+            "document.body.style.margin='';document.body.style.padding='';" +
+            "document.body.style.width='';document.body.style.height='';" +
+            "document.body.style.backgroundColor='';document.documentElement.style.backgroundColor='';" +
+            "window.scrollTo(%s,%s);" +
+            "})();"
+
+        // 嵌入→全屏布局 JS（applyFullscreenLayoutWithAnimation 使用）
+        private const val JS_APPLY_FULLSCREEN_LAYOUT = "" +
+            "(function(){var h=document.documentElement;var b=document.body;h.style.height='100%';b.style.height='100%';b.style.margin='0';b.style.padding='0';h.style.overflow='hidden';b.style.overflow='hidden';b.style.position='relative';})();"
     }
 
     // ============ P1: 渲染性能指标（委托到 RenderMetricsCollector） ============
@@ -85,21 +104,24 @@ class MCPAppsRenderer(
         override fun onTrimMemory(level: Int) {
             when (level) {
                 ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-                    Log.w(TAG, "Memory pressure: RUNNING_LOW, releasing inactive WebViews")
+                    Log.w(TAG, "Memory pressure: RUNNING_LOW, tiered release")
                     releaseInactiveWebViews(getActiveWebViewIds())
-                    MCPAppsWebViewPool.clear()
+                    // P1-1: 分级释放池中一半而非全量清空
+                    MCPAppsWebViewPool.onTrimMemory(level)
                     MCPAppsConfig.clearWrappedHtmlCache()
                 }
                 ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> {
                     Log.w(TAG, "Memory pressure: CRITICAL, aggressive cleanup")
                     val visibleIds = getActiveWebViewIds()
                     releaseInactiveWebViews(visibleIds)
+                    MCPAppsWebViewPool.onTrimMemory(level)
                     mcpManager.uiCache.clear()
                     MCPAppsConfig.clearWrappedHtmlCache()
                     cachedErrorPageTemplate = null
                 }
                 ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
-                    Log.d(TAG, "App entering background, pausing WebViews")
+                    Log.d(TAG, "App entering background, clearing pool")
+                    MCPAppsWebViewPool.onTrimMemory(level)
                     onPause()
                 }
             }
@@ -899,21 +921,10 @@ class MCPAppsRenderer(
      * 使用自定义事件 'mcp-apps-host-message' 避免 SDK 的消息循环
      */
     private fun sendToWebView(webView: WebView, json: String) {
-        // 使用 Gson 进行安全的 JSON 字符串转义
+        // 使用 Gson 进行安全的 JSON 字符串转义，然后注入常规模板
+        // P3-1: 用 String.format 替代模板字符串 + trimIndent，减少每次消息发送的 GC 分配
         val safeJsonStr = rendererGson.toJson(json)
-        val js = """
-            (function() {
-                try {
-                    var msg = JSON.parse($safeJsonStr);
-                    // 使用自定义事件，避免触发 SDK 的 message listener 循环
-                    var event = new CustomEvent('mcp-apps-host-message', { detail: msg });
-                    window.dispatchEvent(event);
-                } catch(e) {
-                    console.error('[Host] sendToWebView error:', e);
-                }
-            })();
-        """.trimIndent()
-        webView.evaluateJavascript(js, null)
+        webView.evaluateJavascript(JS_SEND_TO_WEBVIEW.format(safeJsonStr), null)
     }
 
     /**
@@ -1192,21 +1203,11 @@ class MCPAppsRenderer(
         // 添加回原容器
         originalContainer.addView(webView)
 
-        // 先执行 JavaScript 恢复嵌入布局
-        webView.evaluateJavascript("""
-            (function() {
-                // 恢复正常布局
-                document.documentElement.style.overflow = 'auto';
-                document.body.style.overflow = 'auto';
-                document.body.style.margin = '';
-                document.body.style.padding = '';
-                document.body.style.width = '';
-                document.body.style.height = '';
-                document.body.style.backgroundColor = '';
-                document.documentElement.style.backgroundColor = '';
-                window.scrollTo($scrollX, $scrollY);
-            })();
-        """.trimIndent(), null)
+        // P3-1: 使用预编译常量 + String.format 替代模板字符串 + trimIndent
+        webView.evaluateJavascript(
+            JS_RESTORE_EMBED_LAYOUT.format(scrollX, scrollY),
+            null
+        )
 
         // 延迟一帧后再淡入，确保 JavaScript 执行完成
         android.view.Choreographer.getInstance().postFrameCallback {
@@ -1460,23 +1461,9 @@ class MCPAppsRenderer(
         // 清除全屏状态
         fullscreenState = null
 
-        // 先执行 JavaScript 恢复嵌入布局
+        // P3-1: 使用预编译常量恢复嵌入布局
         webView.evaluateJavascript(
-            """
-            (function() {
-                // 恢复正常布局
-                document.documentElement.style.overflow = 'auto';
-                document.body.style.overflow = 'auto';
-                document.body.style.margin = '';
-                document.body.style.padding = '';
-                document.body.style.width = '';
-                document.body.style.height = '';
-                document.body.style.backgroundColor = '';
-                document.documentElement.style.backgroundColor = '';
-                // 恢复嵌入时的滚动位置（window 级别，嵌套滚动容器由 ScrollManager 恢复）
-                window.scrollTo($savedScrollX, $savedScrollY);
-            })();
-            """.trimIndent(),
+            JS_RESTORE_EMBED_LAYOUT.format(savedScrollX, savedScrollY),
             null
         )
 
