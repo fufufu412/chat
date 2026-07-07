@@ -219,7 +219,8 @@
       "Bash(ls H:/AndroidDocViewer-main/ 2>&1 | head -20)",
       "Read(//h/AndroidDocViewer-main/**)",
       "Bash(timeout 120 ./gradlew.bat :app:compileDebugKotlin)",
-      "Bash(./gradlew :app:compileDebugKotlin --rerun-tasks --no-daemon)"
+      "Bash(./gradlew :app:compileDebugKotlin --rerun-tasks --no-daemon)",
+      "Bash(./gradlew :app:testDebugUnitTest --console=plain)"
     ]
   },
   "enabledMcpjsonServers": [
