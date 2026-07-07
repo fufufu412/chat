@@ -113,6 +113,31 @@ class MCPAppsRenderer(
         context.applicationContext.registerComponentCallbacks(memoryCallbacks)
         // P0-2: 删除同步预热 runtime.js（init 是同步块，预热是主线程 IO 阻塞）
         // runtime.js 改为 lazy 加载，首次 wrap 时通过 Dispatchers.IO 异步读
+
+        // 阶段 5 Layer 3: 启动期异步校验 assets 完整性
+        // 失败时 Log.w 告警，不阻塞 init；后续可接入独立 IntegrityMetrics 报告
+        scope.launch {
+            val checker = com.example.chat.core.protocol.local.AssetsIntegrityChecker(context)
+            when (val result = checker.verify()) {
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.Pass -> {
+                    SecureLog.d(TAG, "assets integrity: pass (${result.entries} files, ${result.durationMs}ms)")
+                }
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.FirstTimeBaseline -> {
+                    SecureLog.i(TAG, "assets integrity: 首次启动建立基线")
+                }
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.Fail -> {
+                    SecureLog.w(
+                        TAG,
+                        "assets integrity: FAIL mismatched=${result.mismatched.size} " +
+                            "missing=${result.missing.size} unexpected=${result.unexpected.size}"
+                    )
+                    result.mismatched.forEach { SecureLog.w(TAG, "  被篡改: $it") }
+                }
+                is com.example.chat.core.protocol.local.AssetsIntegrityChecker.Result.Error -> {
+                    SecureLog.e(TAG, "assets integrity: error ${result.message}")
+                }
+            }
+        }
     }
 
     /**
