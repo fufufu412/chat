@@ -107,9 +107,11 @@ class PersonaProseRendererCacheTest {
             renderer2.render(role, null)
         }
         // 通过反射验证 cache 大小 <= 32
+        // 修复：产品代码用 LinkedHashMap(accessOrder=true) 实现真 LRU
+        // （ConcurrentHashMap 不支持 accessOrder，无法做 LRU）
         val cacheField = PersonaProseRenderer::class.java.getDeclaredField("cache")
         cacheField.isAccessible = true
-        val cache = cacheField.get(renderer2) as java.util.concurrent.ConcurrentHashMap<*, *>
+        val cache = cacheField.get(renderer2) as LinkedHashMap<*, *>
         assertTrue("cache 大小应 <= 32, 实际 ${cache.size}", cache.size <= 32)
     }
 
