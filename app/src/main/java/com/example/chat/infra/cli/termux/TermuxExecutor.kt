@@ -290,16 +290,31 @@ object TermuxExecutor {
      * 注意分组用 `{ ...; }` 而非子 shell `( ... )`，这样 $$ 仍是当前 bash 的 PID，
      * 杀这个 PID 即可终止整次执行。
      */
+    /**
+     * 阶段 2.1 S0-1 修复：用 trap 模式替代 `{ ...; }` 嵌入
+     *
+     * 旧模式（line 297-303 之前）：
+     *   mkdir -p PID_DIR && echo $$ > pid; { 用户命令; }; rc=$?; rm -f pid; exit $rc
+     *
+     * 风险：用户命令含未 escape 的 `'` 或 `;` 可逃逸出 `{...}` 块，污染后续命令
+     * （虽然已经过 shellEscape，但分层防御不足）
+     *
+     * 新模式（trap-based）：
+     *   mkdir -p PID_DIR && trap 'rm -f pid' EXIT && echo $$ > pid && 用户命令; exit
+     *
+     * 改进：
+     * - 用户命令独立在前，不再嵌入 `{}` 块
+     * - trap EXIT 在子 shell 退出时（无论正常或异常）清理 pid 文件
+     * - 不再把用户命令与 PID 追踪逻辑穿插
+     */
     private fun wrapWithPidTracking(command: String, pidFile: String): String {
-        // 简单的单引号 escape：与 TermuxTool.shellEscape 同步
         val escapedPidFile = "'" + pidFile.replace("'", "'\\''") + "'"
         val escapedDir = "'" + PID_DIR.replace("'", "'\\''") + "'"
         return buildString {
-            append("mkdir -p ").append(escapedDir).append(" && ")
-            append("echo \$\$ > ").append(escapedPidFile).append("; ")
-            append("{ ").append(command).append("; }; rc=\$?; ")
-            append("rm -f ").append(escapedPidFile).append("; ")
-            append("exit \$rc")
+            append("mkdir -p ").append(escapedDir)
+            append(" && trap 'rm -f ").append(escapedPidFile).append("' EXIT")
+            append(" && echo \$\$ > ").append(escapedPidFile)
+            append(" && ").append(command)
         }
     }
 

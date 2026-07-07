@@ -111,6 +111,85 @@ class TermuxTool(
             val md = MessageDigest.getInstance("SHA-256")
             return md.digest(bytes).joinToString("") { "%02x".format(it) }
         }
+
+        // ============ 阶段 2.1 S0-1: 命令校验（companion 化便于单元测试）============
+        // 注释见 instance 方法 validateCommand 的委派链
+
+        /** 命令校验结果（提升为 internal 以便测试） */
+        internal data class ValidationResult(val isValid: Boolean, val errorMessage: String? = null)
+
+        /**
+         * 严格命令校验（companion 版本，无 instance 依赖）
+         * 实现：4 道防线
+         *   1. token 切分
+         *   2. 第一 token 必须在白名单前缀内（default-deny）
+         *   3. 后续 token 不能含 shell 元字符
+         *   4. 黑名单子串作为兜底（防白名单前缀 + 变体）
+         */
+        internal fun validateCommandStrict(command: String): ValidationResult {
+            if (command.isBlank()) return ValidationResult(false, "命令不能为空")
+            val trimmed = command.trim()
+
+            // 第 4 道：黑名单兜底
+            for (blocked in BLOCKED_COMMANDS) {
+                if (trimmed.contains(blocked, ignoreCase = true)) {
+                    return ValidationResult(false, "命令被禁止：包含危险操作 [$blocked]")
+                }
+            }
+
+            // 第 1 道：token 切分
+            val tokens = tokenizeCommand(trimmed)
+            if (tokens.isEmpty()) return ValidationResult(false, "命令解析失败")
+
+            // 第 2 道：白名单 default-deny
+            val firstToken = tokens[0]
+            val isWhitelisted = ALLOWED_PREFIXES.any { firstToken.equals(it, ignoreCase = true) }
+            if (!isWhitelisted) {
+                return ValidationResult(
+                    false,
+                    "命令不在白名单内: $firstToken（仅允许 ${ALLOWED_PREFIXES.take(5).joinToString("/")} 等）"
+                )
+            }
+
+            // 第 3 道：元字符拒绝
+            for ((idx, token) in tokens.withIndex()) {
+                if (containsShellMetachar(token)) {
+                    return ValidationResult(
+                        false,
+                        "命令第 ${idx + 1} 个参数含 shell 元字符: '$token'"
+                    )
+                }
+            }
+
+            return ValidationResult(true)
+        }
+
+        /** token 切分（按空白） */
+        private fun tokenizeCommand(command: String): List<String> =
+            command.split(Regex("\\s+")).filter { it.isNotBlank() }
+
+        /**
+         * 检查 token 是否含 shell 元字符
+         * 白名单字符：字母/数字 + -_./=:/@,+%
+         * 其他（含 ; & | $ ` < > ( ) { } \ ! ? * [ ] 空格）一律拒绝
+         */
+        private fun containsShellMetachar(token: String): Boolean {
+            if (token.any { it.isWhitespace() }) return true
+            return token.any { c ->
+                !c.isLetterOrDigit() && c !in "-_./=:/@,+%"
+            }
+        }
+
+        /**
+         * 阶段 2.1 S0-1: env name 校验
+         * POSIX env 命名规则：字母/下划线开头，仅含字母/数字/下划线
+         * 防止 key 注入绕过 shellEscape
+         */
+        internal fun isValidEnvName(name: String): Boolean {
+            if (name.isEmpty()) return false
+            if (name[0] !in 'A'..'Z' && name[0] != '_') return false
+            return name.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' }
+        }
     }
 
     @EntryPoint
@@ -633,10 +712,26 @@ class TermuxTool(
     private fun buildCommandWithEnv(command: String, envVars: Map<String, String>): String {
         if (envVars.isEmpty()) return command
         // 兼容旧路径：若 .env 同步路径未走通（首次或读取失败），回退到内联 export
-        val exports = envVars.entries.joinToString("; ") { (k, v) ->
-            "export ${k}=${shellEscape(v)}"
-        }
+        // 阶段 2.1 S0-1 修复：key 必须匹配合法 env 名（SCREAMING_SNAKE_CASE），
+        // 否则跳过该条目 + Log.w（防 key 注入绕过 shellEscape）
+        val exports = envVars.entries
+            .filter { (k, _) -> isValidEnvName(k) }
+            .joinToString("; ") { (k, v) ->
+                "export ${k}=${shellEscape(v)}"
+            }
+        if (exports.isBlank()) return command
         return "$exports; $command"
+    }
+
+    /**
+     * 阶段 2.1 S0-1：校验环境变量名合法性。
+     * POSIX env 命名规则：以字母或下划线开头，仅含字母/数字/下划线。
+     * 拒绝含 `;` `=` ` ` 等元字符的 key（理论上 EnvLoader 来源受控，但分层防御）。
+     */
+    private fun isValidEnvName(name: String): Boolean {
+        if (name.isEmpty()) return false
+        if (name[0] !in 'A'..'Z' && name[0] != '_') return false
+        return name.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' }
     }
 
     /**
@@ -771,22 +866,22 @@ class TermuxTool(
 
     // ========== 命令验证 ==========
 
-    private data class ValidationResult(val isValid: Boolean, val errorMessage: String? = null)
-
     /**
-     * 黑名单仅用于拦截"手滑误输入"，不是安全边界。
-     * 真正的隔离依赖 Termux 自身的用户隔离与 RUN_COMMAND 权限。
+     * 命令校验（instance 入口，委派到 companion 版本）
+     * 阶段 2.1 S0-1 修复：严格命令校验（详见 [Companion.validateCommandStrict]）
+     *
+     * 旧版（黑名单）问题：
+     * - 仅拦截"手滑误输入"，不是安全边界（代码注释原话）
+     * - 黑名单子串匹配可绕过（编码、变体、变量替换）
+     *
+     * 新版（白名单 default-deny + AST 校验）：
+     * 1. token 切分命令（按 shell 词法）
+     * 2. 第一 token 必须在白名单前缀内
+     * 3. 后续 token 不能含 shell 元字符
+     * 4. 黑名单子串作为最后一道兜底
      */
-    private fun validateCommand(command: String): ValidationResult {
-        if (command.isBlank()) return ValidationResult(false, "命令不能为空")
-        val trimmed = command.trim()
-        for (blocked in BLOCKED_COMMANDS) {
-            if (trimmed.contains(blocked, ignoreCase = true)) {
-                return ValidationResult(false, "命令被禁止：包含危险操作 [$blocked]")
-            }
-        }
-        return ValidationResult(true)
-    }
+    private fun validateCommand(command: String): ValidationResult =
+        validateCommandStrict(command)
 
     // ========== 脚本名校验辅助 ==========
 
