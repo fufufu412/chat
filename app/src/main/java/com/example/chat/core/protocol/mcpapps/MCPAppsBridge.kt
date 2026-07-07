@@ -265,6 +265,9 @@ class MCPAppsBridge(
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_SANDBOX_READY -> handleUINotificationsSandboxReady(request)
             MCPAppsProtocol.METHOD_UI_NOTIFICATIONS_TOOL_RESULT -> handleUINotificationsToolResult(request)
 
+            // 阶段 6 Layer 5: capability 刷新
+            MCPAppsProtocol.METHOD_UI_REFRESH_CAPABILITY -> handleRefreshCapability(request)
+
             // 兼容旧方法名
             MCPAppsProtocol.METHOD_APP_READY -> handleAppReady(request)
 
@@ -450,6 +453,33 @@ class MCPAppsBridge(
     }
 
     /**
+     * 阶段 6 Layer 5：处理 capability 刷新请求
+     * 前端在检测到 capability 即将过期时主动调用（如 1min 前）。
+     * Host 颁发新 token，旧 token 立即失效。
+     */
+    private fun handleRefreshCapability(request: MCPAppsRequest) {
+        SecureLog.d(TAG, "Capability refresh requested")
+        val newCap = capabilityIssuer.refresh(appCapability.token)
+        if (newCap == null) {
+            SecureLog.w(TAG, "Capability refresh failed: old token expired or revoked")
+            sendError(request.id, MCPAppsErrorCode.CAPABILITY_EXPIRED, "Capability expired, reinitialize required")
+            return
+        }
+        // 注意：appCapability 是 val（不可变引用），这里更新的是 issuer 内部映射。
+        // Bridge 持有的旧 appCapability 在后续调用中仍通过 capabilityIssuer 委托校验，
+        // issuer.refresh 已删除旧 token，所以旧 appCapability 的 isValid() 返回 false。
+        // 前端响应中返回新 token，前端需要替换本地缓存的 token。
+        val response = MCPAppsResponse(
+            id = request.id,
+            result = mapOf(
+                "token" to newCap.token,
+                "expiresAtMs" to newCap.expiresAtMs,
+            )
+        )
+        sendResponse(response)
+    }
+
+    /**
      * 处理 tools/call 请求
      * B-03: 正确处理 CancellationException
      *
@@ -477,6 +507,14 @@ class MCPAppsBridge(
 
         @Suppress("UNCHECKED_CAST")
         val arguments = (params["arguments"] as? Map<String, Any?>) ?: emptyMap()
+
+        // 阶段 6: 参数签名校验（allowedToolArgs 为空时不限制）
+        val violations = capabilityIssuer.validateToolArgs(appCapability.token, toolName, arguments)
+        if (violations.isNotEmpty()) {
+            SecureLog.w(TAG, "tools/call rejected: param violation for $toolName: $violations")
+            sendError(request.id, MCPAppsErrorCode.TOOL_NOT_ALLOWED, "参数校验失败: ${violations.values.joinToString("; ")}")
+            return
+        }
 
         // invokeToken：由前端 runtime.js 基于 toolName + args 指纹生成
         val invokeToken = params["invokeToken"] as? String ?: ""

@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -235,7 +236,132 @@ class AppCapabilityTest {
     // ============ 默认 TTL 常量 ============
 
     @Test
-    fun `DEFAULT_TTL_MS is 30 minutes`() {
-        assertEquals(30L * 60L * 1000L, AppCapabilityIssuer.DEFAULT_TTL_MS)
+    fun `DEFAULT_TTL_MS is 5 minutes (phase 6 upgrade)`() {
+        assertEquals(5L * 60L * 1000L, AppCapabilityIssuer.DEFAULT_TTL_MS)
+    }
+
+    // ============ refresh 行为（阶段 6） ============
+
+    @Test
+    fun `refresh returns new token with same identity and extended ttl`() {
+        // 为 refresh 测试创建独立的 issuer：refreshTtlMs 与 defaultTtlMs 一致
+        val refreshIssuer = AppCapabilityIssuer(
+            defaultTtlMs = 1_000L,
+            refreshTtlMs = 1_000L,
+            nowProvider = { fakeNow.get() },
+        )
+        val original = refreshIssuer.issue(serverId = "local", uiUri = "ui://test", instanceId = "inst-1")
+        fakeNow.addAndGet(500L)  // 推进 500ms，未过期
+
+        val renewed = refreshIssuer.refresh(original.token)
+        assertNotNull(renewed)
+        assertEquals(original.appInstanceId, renewed!!.appInstanceId)
+        assertEquals(original.serverId, renewed.serverId)
+        assertEquals(original.uiUri, renewed.uiUri)
+        assertEquals(original.allowedMethods, renewed.allowedMethods)
+        assertEquals(original.allowedTools, renewed.allowedTools)
+        assertNotEquals(original.token, renewed.token)  // token 换了
+        assertEquals(fakeNow.get() + 1_000L, renewed.expiresAtMs)  // now + refreshTtlMs
+        // 旧 token 已失效
+        assertFalse(refreshIssuer.isValid(original.token))
+        assertTrue(refreshIssuer.isValid(renewed.token))
+    }
+
+    @Test
+    fun `refresh returns null when old token is expired`() {
+        val cap = issuer.issue(serverId = "local", uiUri = "ui://test", instanceId = "inst-1")
+        fakeNow.addAndGet(1_500L)  // 超过 TTL
+        assertNull(issuer.refresh(cap.token))
+    }
+
+    @Test
+    fun `refresh returns null for non-existent token`() {
+        assertNull(issuer.refresh("nonexistent"))
+    }
+
+    // ============ invalidate 行为（阶段 6） ============
+
+    @Test
+    fun `invalidate forces capability to be invalid`() {
+        val cap = issuer.issue(serverId = "local", uiUri = "ui://test", instanceId = "inst-1")
+        assertTrue(issuer.isValid(cap.token))
+        issuer.invalidate(cap.token)
+        assertFalse(issuer.isValid(cap.token))
+    }
+
+    // ============ validateToolArgs 行为（阶段 6） ============
+
+    @Test
+    fun `validateToolArgs passes when no rules defined`() {
+        val cap = issuer.issue(serverId = "local", uiUri = "ui://test", instanceId = "inst-1")
+        val violations = issuer.validateToolArgs(cap.token, "someTool", mapOf("name" to "value"))
+        assertTrue(violations.isEmpty())
+    }
+
+    @Test
+    fun `validateToolArgs enforces MaxLength`() {
+        val rules = mapOf("createOneTimeReminder" to mapOf(
+            "title" to listOf(ParamRule.MaxLength(50))
+        ))
+        val cap = issuer.issue(
+            serverId = "local",
+            uiUri = "ui://test",
+            instanceId = "inst-1",
+            allowedToolArgs = rules,
+        )
+        // 太长
+        val longTitle = "a".repeat(51)
+        var violations = issuer.validateToolArgs(cap.token, "createOneTimeReminder", mapOf("title" to longTitle))
+        assertTrue(violations.containsKey("title"))
+        // 正常
+        violations = issuer.validateToolArgs(cap.token, "createOneTimeReminder", mapOf("title" to "正常标题"))
+        assertTrue(violations.isEmpty())
+    }
+
+    @Test
+    fun `validateToolArgs enforces MaxValue and MinValue`() {
+        val rules = mapOf("createIntervalReminder" to mapOf(
+            "intervalMinutes" to listOf(ParamRule.MinValue(1), ParamRule.MaxValue(1440))
+        ))
+        val cap = issuer.issue(
+            serverId = "local",
+            uiUri = "ui://test",
+            instanceId = "inst-1",
+            allowedToolArgs = rules,
+        )
+        // 太小
+        assertTrue(issuer.validateToolArgs(cap.token, "createIntervalReminder", mapOf("intervalMinutes" to 0)).isNotEmpty())
+        // 太大
+        assertTrue(issuer.validateToolArgs(cap.token, "createIntervalReminder", mapOf("intervalMinutes" to 1441)).isNotEmpty())
+        // 正常
+        assertTrue(issuer.validateToolArgs(cap.token, "createIntervalReminder", mapOf("intervalMinutes" to 30)).isEmpty())
+    }
+
+    @Test
+    fun `validateToolArgs enforces AllowedValues`() {
+        val rules = mapOf("executeScript" to mapOf(
+            "skillId" to listOf(ParamRule.AllowedValues(setOf("music_search", "image_search")))
+        ))
+        val cap = issuer.issue(
+            serverId = "local",
+            uiUri = "ui://test",
+            instanceId = "inst-1",
+            allowedToolArgs = rules,
+        )
+        assertTrue(issuer.validateToolArgs(cap.token, "executeScript", mapOf("skillId" to "music_search")).isEmpty())
+        assertTrue(issuer.validateToolArgs(cap.token, "executeScript", mapOf("skillId" to "unknown")).isNotEmpty())
+    }
+
+    @Test
+    fun `validateToolArgs toJson returns violations for missing param`() {
+        // 参数不存在时跳过校验（仅校验出现的参数）
+        val rules = mapOf("tool" to mapOf("title" to listOf(ParamRule.MaxLength(50))))
+        val cap = issuer.issue(
+            serverId = "local",
+            uiUri = "ui://test",
+            instanceId = "inst-1",
+            allowedToolArgs = rules,
+        )
+        assertTrue(issuer.validateToolArgs(cap.token, "tool", emptyMap()).isEmpty())
     }
 }

@@ -33,6 +33,10 @@ object MCPAppsProtocol {
     // 兼容旧方法名
     const val METHOD_APP_READY = "app/ready"  // 应用初始化完成，准备交互（已废弃，保留兼容）
 
+    // 阶段 6 Layer 5: capability 刷新（Guest → Host，需要响应）
+    // HTML 端在检测到 capability 即将过期时调用，Host 返回新 token
+    const val METHOD_UI_REFRESH_CAPABILITY = "ui/refresh-capability"
+
     // ============ Host -> Guest 方法 ============
 
     const val METHOD_UI_TOOL_INPUT = "ui/notifications/tool-input"
