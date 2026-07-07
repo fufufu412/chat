@@ -20,21 +20,21 @@ object HTMLPackager {
     private const val TAG = "HTMLPackager"
 
     /**
-     * 包装后 HTML 缓存
-     * 避免对同一资源重复执行 Jsoup.parse + outerHtml
-     * 缓存上限 5MB，TTL 30 分钟（与 MCPAppsUICache 新鲜期对齐）
+     * P1-6: 简化缓存 — 因 assets 资源永不变化，LRU 缓存无需 TTL 或 stale-while-revalidate。
+     * 旧版含 TTL 30min + WrappedHtmlEntry(timestamp)，但 assets 没有版本概念，
+     * 缓存只等 evictAll / 内存压力清空，TTL 检查是无效的开销。
+     * 仍然 5MB 上限避免缓存膨胀。
      */
-    private val wrappedHtmlCache = object : LruCache<String, WrappedHtmlEntry>(5 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: WrappedHtmlEntry): Int =
-            value.wrappedHtml.length * 2
+    private val wrappedHtmlCache = object : LruCache<String, String>(5 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: String): Int = value.length * 2
     }
 
-    private data class WrappedHtmlEntry(
-        val wrappedHtml: String,
-        val timestamp: Long = System.currentTimeMillis()
-    )
-
-    private const val WRAPPED_HTML_TTL_MS = 30 * 60 * 1000L
+    /**
+     * P1-7: mcp-components 文件内容缓存（morandi-pixel.css 609 行 + mcp-components.js 338 行）
+     * assets 永不变化，首次读取后永久缓存直到进程重启或 onTrimMemory 清空。
+     * 避免每次 wrap 都从 assets IO 读相同文件。
+     */
+    private val mcpComponentCache = mutableMapOf<String, String>()
 
     /**
      * HTML 净化策略
@@ -200,10 +200,12 @@ object HTMLPackager {
                 }
                 // 直接作为 assets 路径（MCP 通用组件放在 assets/mcp-components/ 下）
                 val assetPath = rawPath.removePrefix("/")
-                // P0-2: assets IO 移到 IO 线程
-                val content = withContext(Dispatchers.IO) {
+                // P1-7: 优先走进程级缓存（mcp-components 文件永不变化，避免重复 assets IO）
+                val content = mcpComponentCache[assetPath] ?: withContext(Dispatchers.IO) {
                     try {
-                        context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                        val text = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                        mcpComponentCache[assetPath] = text
+                        text
                     } catch (e: Exception) {
                         Log.e(TAG, "inlineMcpIncludes: failed to load asset '$assetPath' (raw='$rawPath')", e)
                         null
@@ -230,25 +232,19 @@ object HTMLPackager {
         }
     }
 
-    fun getCached(cacheKey: String): String? {
-        synchronized(wrappedHtmlCache) {
-            val entry = wrappedHtmlCache.get(cacheKey) ?: return null
-            if (System.currentTimeMillis() - entry.timestamp > WRAPPED_HTML_TTL_MS) {
-                wrappedHtmlCache.remove(cacheKey)
-                return null
-            }
-            return entry.wrappedHtml
-        }
+    // P1-6: 简化缓存 — 直接存储 String，无 TTL 检查
+    fun getCached(cacheKey: String): String? = synchronized(wrappedHtmlCache) {
+        wrappedHtmlCache.get(cacheKey)
     }
 
     fun putCached(cacheKey: String, html: String) {
-        synchronized(wrappedHtmlCache) {
-            wrappedHtmlCache.put(cacheKey, WrappedHtmlEntry(html))
-        }
+        synchronized(wrappedHtmlCache) { wrappedHtmlCache.put(cacheKey, html) }
     }
 
     fun clearCache() {
         synchronized(wrappedHtmlCache) { wrappedHtmlCache.evictAll() }
+        // P1-7: 同步清除 mcp-components 缓存（防止内存压力下残留）
+        mcpComponentCache.clear()
     }
 
     /**

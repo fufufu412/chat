@@ -1,6 +1,7 @@
 package com.example.chat.ui.chat.mcpapp.host
 
 import android.util.Log
+import android.view.View
 import android.webkit.WebView
 
 /**
@@ -10,10 +11,11 @@ import android.webkit.WebView
  * **WebView 操作 + 稳定检测** 集中封装，避免 ViewHolder 中的
  * `onWebViewRestored` 重复 3 处（全屏退出 / 分屏退出 / 关闭后重载）。
  *
- * 不负责：
- * - 骨架屏 / overlay 切换（由 McpAppBodyView / McpAppOverlayView 处理）
- * - WebView attach / detach（由调用方协调容器）
- * - 业务回调（如 markSkeletonFadedOut、resumeHeightAdjust，由调用方在回调中触发）
+ * P1-2 改进：
+ * - 改用 [ViewTreeObserver.OnGlobalLayoutListener] 替代 Runnable 轮询（50ms）。
+ *   布局事件在系统自然刷新时触发，不再浪费 50ms 间隔的空轮询。
+ * - 移除了 150ms 初始延迟：layout listener 在布局完成后立即触发。
+ * - 保持 3 次稳定 + 2s 超时兜底不变。
  *
  * 用法：
  * ```
@@ -51,11 +53,10 @@ class McpAppRestorer {
     /**
      * 启动稳定检测
      *
-     * 等待 WebView 高度 + 容器 Y 坐标连续 N 次稳定后回调 onStable。
-     * 防止布局抖动期间用户看到 alpha=0 的 WebView（白屏）。
-     * 超时后强制回调 onTimeout 兜底。
+     * P1-2: 使用 [ViewTreeObserver.OnGlobalLayoutListener] 替代 Runnable 轮询。
+     * 布局事件在系统自然刷新时触发（vsync 周期），消除了 50ms 间隔空轮询。
      *
-     * @param webView 目标 WebView（用于读取高度）
+     * @param webView 目标 WebView（用于读取高度 + 注册 layout listener）
      * @param yProvider 容器 Y 坐标提供者（稳定检测需要 Y 也稳定）
      * @param onStable 稳定后回调
      * @param onTimeout 超时兜底回调（默认等于 onStable）
@@ -69,50 +70,59 @@ class McpAppRestorer {
         cancelStabilityCheck(webView)
 
         var stableCheckDone = false
-        val checker = object : Runnable {
-            var lastWebViewHeight = -1
-            var lastContainerY = Int.MIN_VALUE
-            var stableCount = 0
+        var lastHeight = -1
+        var lastY = Int.MIN_VALUE
+        var stableCount = 0
 
-            override fun run() {
-                if (stableCheckDone) return
-                val h = webView.height
+        // P1-2: 使用 OnLayoutChangeListener 替代 Runnable 轮询。
+        // 布局事件在系统 vsync 周期自然触发，消除 50ms 间隔的空轮询。
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View?, left: Int, top: Int, right: Int, bottom: Int,
+                oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int
+            ) {
+                if (stableCheckDone || v == null) return
+                val h = v.height
                 val y = yProvider()
-                if (h == lastWebViewHeight && y == lastContainerY && h > 0) {
+                if (h == lastHeight && y == lastY && h > 0) {
                     stableCount++
                     if (stableCount >= STABLE_THRESHOLD) {
                         stableCheckDone = true
+                        v.removeOnLayoutChangeListener(this)
                         onStable()
-                        return
                     }
                 } else {
-                    lastWebViewHeight = h
-                    lastContainerY = y
+                    lastHeight = h
+                    lastY = y
                     stableCount = 0
                 }
-                webView.postDelayed(this, STABILITY_CHECK_INTERVAL_MS)
             }
         }
-        // 延迟启动，让 JS 重置 + 首次 layout 重排有时间执行
-        webView.postDelayed(checker, STABILITY_CHECK_DELAY_MS)
-        // 超时兜底
-        webView.postDelayed({
+        webView.addOnLayoutChangeListener(listener)
+
+        // 超时兜底：2s 后如果还没稳定，强制回调
+        val timeoutRunnable = Runnable {
             if (!stableCheckDone) {
                 stableCheckDone = true
+                webView.removeOnLayoutChangeListener(listener)
                 Log.w(TAG, "Stability check timeout (${STABILITY_TIMEOUT_MS}ms), forcing onStable")
                 (onTimeout ?: onStable)()
             }
-        }, STABILITY_TIMEOUT_MS)
+        }
+        webView.postDelayed(timeoutRunnable, STABILITY_TIMEOUT_MS)
 
         // 保存引用以便 cancel
-        stabilityCheckers[webView] = checker
+        stabilityCheckers[webView] = Runnable {
+            webView.removeOnLayoutChangeListener(listener)
+            webView.removeCallbacks(timeoutRunnable)
+        }
     }
 
     /**
      * 取消稳定检测（用于 ViewHolder 销毁 / WebView 重新附加等场景）
      */
     fun cancelStabilityCheck(webView: WebView) {
-        stabilityCheckers.remove(webView)?.let { webView.removeCallbacks(it) }
+        stabilityCheckers.remove(webView)?.let { it.run() }
     }
 
     /**
@@ -125,9 +135,9 @@ class McpAppRestorer {
     companion object {
         private const val TAG = "McpAppRestorer"
 
-        private const val STABILITY_CHECK_DELAY_MS = 150L
-        private const val STABILITY_CHECK_INTERVAL_MS = 50L
+        /** P1-2: 稳定检测计数（3 次连续稳定 → 回调） */
         private const val STABLE_THRESHOLD = 3
+        /** P1-2: 2s 超时兜底（布局事件长期不来时强制回调） */
         private const val STABILITY_TIMEOUT_MS = 2000L
 
         /**
