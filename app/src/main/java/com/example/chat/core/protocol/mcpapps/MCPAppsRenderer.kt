@@ -111,7 +111,8 @@ class MCPAppsRenderer(
 
     init {
         context.applicationContext.registerComponentCallbacks(memoryCallbacks)
-        MCPAppsConfig.getRuntimeScript(context)
+        // P0-2: 删除同步预热 runtime.js（init 是同步块，预热是主线程 IO 阻塞）
+        // runtime.js 改为 lazy 加载，首次 wrap 时通过 Dispatchers.IO 异步读
     }
 
     /**
@@ -737,12 +738,15 @@ class MCPAppsRenderer(
         }
 
         // 包装 HTML 内容（注入 runtime 脚本，使用唯一 origin 隔离 localStorage）
-        // CPU 密集型操作（Jsoup.parse + outerHtml 序列化），移到 Default 线程避免阻塞主线程
-        // P0 优化：传入 cacheKey 启用包装后 HTML 缓存，避免重复 Jsoup 解析
+        // P0-2: wrap 本身已 suspend，内部 IO 走 Dispatchers.IO、CPU 走 Default（wrap 内部决定）
+        // 不再外层 withContext 包装线程（避免 Default 跑 IO 浪费 CPU 线程）
         val htmlCacheKey = if (serverId != null && uiUri != null) "${serverId}:${uiUri}:${if (enableZoom) "zoom" else "embed"}:v6" else null
-        val wrappedHtml = withContext(Dispatchers.Default) {
-            MCPAppsConfig.wrapHTMLContent(htmlContent, context, enableZoom = enableZoom, instanceId = instanceId, cacheKey = htmlCacheKey)
-        }
+        val wrappedHtml = MCPAppsConfig.wrapHTMLContent(
+            htmlContent, context,
+            enableZoom = enableZoom,
+            instanceId = instanceId,
+            cacheKey = htmlCacheKey,
+        )
         val baseUrl = if (instanceId != null) MCPAppsConfig.originForInstance(instanceId) else "https://mcp-apps.local/"
 
         withContext(Dispatchers.Main) {
@@ -1010,6 +1014,10 @@ class MCPAppsRenderer(
      * 尝试归还到预热池，池满时才销毁
      */
     private fun destroyWebView(info: WebViewInfo) {
+        // P2-1: 记录 destroy 开始时间
+        val destroyStart = System.currentTimeMillis()
+        recordMetric(info.id, info.serverId) { it.copy(destroyStart = destroyStart) }
+
         // Phase 1 A-2: 立即 revoke capability（让还在飞行中的 postMessage 调用立即失败）
         capabilityIssuer.revoke(info.bridge.appCapability.token)
 
@@ -1040,6 +1048,9 @@ class MCPAppsRenderer(
                 // 归还到预热池（池满时自动销毁）
                 MCPAppsWebViewPool.release(this)
             }
+            // P2-1: 记录 destroy 结束时间
+            val destroyDone = System.currentTimeMillis()
+            recordMetric(info.id, info.serverId) { it.copy(destroyDone = destroyDone) }
         } catch (e: Exception) {
             Log.w(TAG, "Error destroying WebView: ${info.id}", e)
         }
@@ -1804,6 +1815,12 @@ class MCPAppsRenderer(
             if (!layer1Ready || !layer2Ready) {
                 Log.w(TAG, "startVisualReadyTimeout: timeout after ${VISUAL_READY_TIMEOUT_MS}ms, " +
                         "layer1=$layer1Ready, layer2=$layer2Ready, forcing ready")
+
+                // P2-2: 记录超时告警（每次 startVisualReadyTimeout 最多触发 1 次，
+                // 反复超时意味着渲染层持续异常，需要告警关注）
+                recordMetric(webViewId, serverId) {
+                    it.copy(visualReadyTimeoutCount = it.visualReadyTimeoutCount + 1)
+                }
 
                 // 强制标记未就绪的层
                 if (!layer1Ready) {

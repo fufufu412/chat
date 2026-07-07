@@ -5,6 +5,8 @@ import com.example.chat.annotations.Tool
 import com.example.chat.annotations.ToolMethod
 import com.example.chat.annotations.ToolParam
 import com.example.chat.infra.utils.DeviceInfoProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 系统信息工具（Planner-First 精简版）。
@@ -32,10 +34,11 @@ class SystemTool(private val context: Context) {
 
     /** 获取单个 Android 系统属性（如 ro.build.version.sdk） */
     @ToolMethod(title = "系统属性", description = "读取指定 Android 系统属性（getprop）")
-    fun getSystemProperty(@ToolParam("key", description = "系统属性 key，如 ro.build.version.sdk") key: String): String {
-        return try {
-            val p = Runtime.getRuntime().exec("getprop $key")
-            p.inputStream.bufferedReader().use { it.readLine()?.trim() ?: "" }
-        } catch (e: Exception) { "Error: ${e.message}" }
-    }
+    suspend fun getSystemProperty(@ToolParam("key", description = "系统属性 key，如 ro.build.version.sdk") key: String): String =
+        withContext(Dispatchers.IO) {
+            try {
+                val p = Runtime.getRuntime().exec("getprop $key")
+                p.inputStream.bufferedReader().use { it.readLine()?.trim() ?: "" }
+            } catch (e: Exception) { "Error: ${e.message}" }
+        }
 }

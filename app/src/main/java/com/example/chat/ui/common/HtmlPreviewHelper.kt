@@ -82,10 +82,19 @@ object HtmlPreviewHelper {
         }
 
         // 异步：读取文件 → HTMLPackager.wrap（命中 LRU 复用）→ 加载到 WebView
+        // P0-2: loadAndWrap 已 suspend，内部 IO 由 wrap 自行调度 IO 线程，
+        // 此处仅控制文件读取的线程（file.readText 是 IO 操作）
         activity.lifecycleScope.launch {
-            val wrappedHtml = withContext(Dispatchers.IO) {
-                loadAndWrap(webView.context, filePath)
-            }
+            val rawHtml = withContext(Dispatchers.IO) {
+                try {
+                    File(filePath).readText(Charsets.UTF_8)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to read HTML file: $filePath", e)
+                    null
+                }
+            } ?: return@launch
+
+            val wrappedHtml = loadAndWrap(webView.context, filePath, rawHtml)
             if (wrappedHtml != null) {
                 webView.loadDataWithBaseURL(
                     ASSETS_BASE_URL,
@@ -103,17 +112,13 @@ object HtmlPreviewHelper {
      *
      * cacheKey 用 filePath 隔离，30 分钟内重复预览同一文件命中 LRU 缓存，
      * 跳过 Jsoup.parse + outerHtml 序列化。
+     *
+     * P0-2: 改 suspend fun，wrap 内部 IO 走 Dispatchers.IO。
+     * 文件读取由调用方在 withContext(Dispatchers.IO) 中完成。
      */
-    private fun loadAndWrap(context: Context, filePath: String): String? {
+    private suspend fun loadAndWrap(context: Context, filePath: String, rawHtml: String): String? {
         val file = File(filePath)
         if (!file.exists()) return null
-
-        val rawHtml = try {
-            file.readText(Charsets.UTF_8)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to read HTML file: $filePath", e)
-            return null
-        }
 
         // cacheKey 用 filePath 隔离；enableZoom=false 走嵌入式 viewport
         val cacheKey = "file:${filePath}:embed"

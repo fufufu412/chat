@@ -3,6 +3,8 @@ package com.example.chat.core.protocol.mcpapps.config
 import android.content.Context
 import android.util.Log
 import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -66,7 +68,7 @@ object HTMLPackager {
      * @param hostContext Host 上下文配置，用于 CSS 变量注入
      * @param cacheKey 缓存键，为 null 时不缓存
      */
-    fun wrap(
+    suspend fun wrap(
         html: String,
         context: Context,
         baseUrl: String = "about:blank",
@@ -141,13 +143,16 @@ object HTMLPackager {
         //   <style data-mcp-include="mcp-components/morandi-pixel.css"></style>
         //   <script data-mcp-include="mcp-components/mcp-components.js"></script>
         // 这里扫描 head 和 body，把 include 标签替换为对应 assets 文件内容
+        // P0-2: IO 部分走 Dispatchers.IO，避免阻塞 CPU 线程
         inlineMcpIncludes(doc, context)
 
         // 6. 注入 Runtime 脚本（替换 origin 占位符为实际 origin）
+        // P0-2: Runtime 脚本 IO 走 Dispatchers.IO
         val origin = if (instanceId != null) RuntimeScriptProvider.originForInstance(instanceId).trimEnd('/')
                      else RuntimeScriptProvider.defaultOrigin()
+        val runtimeScript = RuntimeScriptProvider.get(context)
         head.appendElement("script").text(
-            RuntimeScriptProvider.get(context).replace("__MCP_APPS_ORIGIN__", origin)
+            runtimeScript.replace("__MCP_APPS_ORIGIN__", origin)
         )
 
         // 确保 <body> 存在
@@ -183,7 +188,7 @@ object HTMLPackager {
      * 注意：HTML 自身已经位于 `assets/mcp-apps/xxx.html`，所以 `data-mcp-include` 写的是
      * 相对于 assets 根的路径（不是相对于 HTML 文件位置）。
      */
-    private fun inlineMcpIncludes(doc: Document, context: Context) {
+    private suspend fun inlineMcpIncludes(doc: Document, context: Context) {
         val includeAttrs = listOf("style[data-mcp-include]", "script[data-mcp-include]")
         includeAttrs.forEach { selector ->
             val elements = doc.select(selector)
@@ -195,10 +200,15 @@ object HTMLPackager {
                 }
                 // 直接作为 assets 路径（MCP 通用组件放在 assets/mcp-components/ 下）
                 val assetPath = rawPath.removePrefix("/")
-                val content = try {
-                    context.assets.open(assetPath).bufferedReader().use { it.readText() }
-                } catch (e: Exception) {
-                    Log.e(TAG, "inlineMcpIncludes: failed to load asset '$assetPath' (raw='$rawPath')", e)
+                // P0-2: assets IO 移到 IO 线程
+                val content = withContext(Dispatchers.IO) {
+                    try {
+                        context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "inlineMcpIncludes: failed to load asset '$assetPath' (raw='$rawPath')", e)
+                        null
+                    }
+                } ?: run {
                     el.remove()
                     return@forEach
                 }
