@@ -478,6 +478,9 @@ class MCPAppsRenderer(
                 markJsRafReady(webViewId, serverId, jsSource)
             }
         )
+        // 阶段 7.1: 绑定 metrics + 记录 capability 颁发
+        bridge.bindMetrics(renderMetricsCollector, webViewId, serverId)
+        renderMetricsCollector.recordCapabilityIssued(webViewId, serverId)
 
         // 注入 JavaScript Interface
         webView.addJavascriptInterface(bridge, "MCPAppsHost")
@@ -1020,6 +1023,8 @@ class MCPAppsRenderer(
 
         // Phase 1 A-2: 立即 revoke capability（让还在飞行中的 postMessage 调用立即失败）
         capabilityIssuer.revoke(info.bridge.appCapability.token)
+        // 阶段 7.1: 记录 capability revoke 计数
+        renderMetricsCollector.recordCapabilityRevoked(info.id, info.serverId)
 
         // 清理就绪状态，避免内存泄漏
         webViewReadyStates.remove(info.id)

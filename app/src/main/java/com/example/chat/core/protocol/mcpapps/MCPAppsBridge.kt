@@ -5,6 +5,7 @@ import android.os.Looper
 import android.util.Log
 import com.example.chat.core.protocol.InvokeResult
 import com.example.chat.core.protocol.MCPManager
+import com.example.chat.core.protocol.mcpapps.metrics.RenderMetricsCollector
 import com.example.chat.infra.utils.SecureLog
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
@@ -210,6 +211,9 @@ class MCPAppsBridge(
             val request = gson.fromJson(json, MCPAppsRequest::class.java)
             SecureLog.d(TAG, "Parsed request: method=${request.method}, id=${request.id}, params=${request.params}")
 
+            // 阶段 7.1: 消息分桶埋点（在 capability/method 校验后，确保只统计合法消息）
+            recordBridgeMessage(request.method)
+
             // A-2: Method 白名单校验（在路由前，避免进入不可达分支）
             if (request.method !in appCapability.allowedMethods) {
                 SecureLog.w(TAG, "postMessage rejected: method not allowed (method=${request.method})")
@@ -222,6 +226,13 @@ class MCPAppsBridge(
             Log.e(TAG, "Failed to parse request", e)
             sendError(null, -32700, "Parse error: ${e.message}")
         }
+    }
+
+    private fun recordBridgeMessage(method: String) {
+        val c = metricsCollector ?: return
+        val id = metricsWebViewId ?: return
+        val s = metricsServerId ?: return
+        c.recordBridgeMessage(id, s, method)
     }
 
     /**
@@ -496,6 +507,8 @@ class MCPAppsBridge(
         }
 
         scope.launch {
+            // 阶段 7.1: 端到端 tools/call 耗时埋点
+            val toolCallStart = System.currentTimeMillis()
             try {
                 val invokeResult = mcpManager.invokeTool(serverId, toolName, arguments)
                 deferred.complete(invokeResult)
@@ -507,14 +520,17 @@ class MCPAppsBridge(
                     pendingInvocations.remove(invokeToken)
                 }
 
+                recordToolCall(toolCallStart)
                 withContext(Dispatchers.Main) { sendResponse(response) }
             } catch (e: CancellationException) {
                 // B-03: 重新抛出 CancellationException，不处理取消
                 pendingInvocations.remove(invokeToken)
+                recordToolCall(toolCallStart)
                 throw e
             } catch (e: Exception) {
                 deferred.completeExceptionally(e)
                 pendingInvocations.remove(invokeToken)
+                recordToolCall(toolCallStart)
                 withContext(Dispatchers.Main) {
                     // A-02: 使用安全化的错误信息
                     val safeError = sanitizeErrorMessage(e.message)
@@ -522,6 +538,27 @@ class MCPAppsBridge(
                 }
             }
         }
+    }
+
+    /**
+     * 阶段 7.1: 记录一次 tools/call 耗时到当前 bridge 关联的 metrics。
+     * Bridge 不直接持有 webViewId，由 Renderer 在创建 bridge 时通过 [bindMetrics] 注入。
+     */
+    private var metricsCollector: RenderMetricsCollector? = null
+    private var metricsWebViewId: String? = null
+    private var metricsServerId: String? = null
+
+    fun bindMetrics(collector: RenderMetricsCollector, webViewId: String, serverId: String) {
+        this.metricsCollector = collector
+        this.metricsWebViewId = webViewId
+        this.metricsServerId = serverId
+    }
+
+    private fun recordToolCall(startMs: Long) {
+        val c = metricsCollector ?: return
+        val id = metricsWebViewId ?: return
+        val s = metricsServerId ?: return
+        c.recordToolCall(id, s, System.currentTimeMillis() - startMs)
     }
 
     /**
